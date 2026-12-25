@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldCheck, Zap } from "lucide-react";
+import { ShieldCheck, Trash2, Upload, Zap } from "lucide-react";
 import { DhanFundedLogo } from "@/components/brand/DhanFundedLogo";
 import { DHAN_INSTANT_TIERS } from "@/lib/data";
 import { formatUsd } from "@/lib/utils";
@@ -18,12 +18,89 @@ const SCENARIOS = [
   { id: "REINSTATE", label: "Reinstate Account" },
 ];
 
+interface UpiSettings {
+  enabled: boolean;
+  upiId: string;
+  recipientName: string;
+  usdToInrRate: string;
+  promoFixedInr: string;
+  instructions: string;
+  qrImageDataUrl: string | null;
+}
+
 export default function AdminPage() {
-  const [section, setSection] = useState<"overview" | "products" | "simulator" | "upi" | "payouts" | "audit">("overview");
-  const [simResult, setSimResult] = useState<string>("");
+  const [section, setSection] = useState<"overview" | "products" | "payment-settings" | "upi" | "simulator" | "payouts" | "audit">("overview");
+  const [simResult, setSimResult] = useState("");
   const [simBusy, setSimBusy] = useState(false);
+
   const [upiSubs, setUpiSubs] = useState<Array<{ id: string; orderNumber: string; tierName: string; expectedUsd: string; utrNumber: string; status: string }>>([]);
   const [upiMsg, setUpiMsg] = useState("");
+
+  const [upiSettings, setUpiSettings] = useState<UpiSettings>({
+    enabled: true,
+    upiId: "",
+    recipientName: "",
+    usdToInrRate: "84",
+    promoFixedInr: "84",
+    instructions: "Scan the QR code or copy the UPI ID to complete your transfer, then submit the UTR / transaction reference below for verification.",
+    qrImageDataUrl: null,
+  });
+  const [settingsMsg, setSettingsMsg] = useState("");
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  async function loadUpiSettings() {
+    try {
+      const cfg = await apiFetch<UpiSettings>("/payments/upi/config");
+      setUpiSettings({
+        enabled: cfg.enabled,
+        upiId: cfg.upiId ?? "",
+        recipientName: cfg.recipientName ?? "",
+        usdToInrRate: cfg.usdToInrRate ?? "84",
+        promoFixedInr: cfg.promoFixedInr ?? "84",
+        instructions: cfg.instructions ?? "",
+        qrImageDataUrl: cfg.qrImageDataUrl ?? null,
+      });
+    } catch {
+      // ignore if API offline
+    }
+  }
+
+  useEffect(() => {
+    loadUpiSettings();
+  }, []);
+
+  function handleQrUpload(file: File | null) {
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setSettingsMsg("Please upload a PNG, JPG, or WEBP image.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setUpiSettings((prev) => ({ ...prev, qrImageDataUrl: reader.result as string }));
+        setSettingsMsg("QR image loaded. Click Save Payment Settings to persist.");
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function saveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingSettings(true);
+    setSettingsMsg("");
+    try {
+      await apiFetch("/admin/payments/upi/settings", {
+        method: "PUT",
+        body: JSON.stringify(upiSettings),
+      });
+      setSettingsMsg("Manual UPI settings saved securely (persists across restarts).");
+    } catch (err) {
+      setSettingsMsg(err instanceof Error ? `${err.message} — Sign in as Admin at /login first.` : "Failed to save settings.");
+    } finally {
+      setSavingSettings(false);
+    }
+  }
 
   async function loadUpiSubmissions() {
     setUpiMsg("");
@@ -51,10 +128,7 @@ export default function AdminPage() {
     try {
       const res = await apiFetch<{ note: string; account: { status: string; currentBalanceUsd: string; currentEquityUsd: string } }>(
         "/admin/accounts/acc-demo-10k/simulate",
-        {
-          method: "POST",
-          body: JSON.stringify({ scenario }),
-        },
+        { method: "POST", body: JSON.stringify({ scenario }) },
       );
       setSimResult(`${res.note} → Status: ${res.account.status} | Balance: $${res.account.currentBalanceUsd} | Equity: $${res.account.currentEquityUsd}`);
     } catch (err) {
@@ -73,7 +147,7 @@ export default function AdminPage() {
               <DhanFundedLogo variant="light" animated={false} />
             </Link>
             <span className="rounded-full bg-blue-600/30 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
-              Admin Control Panel (Sandbox)
+              Admin Control Panel
             </span>
           </div>
           <Link href="/dashboard" className="text-xs font-medium text-sky-300 hover:text-white">
@@ -86,8 +160,9 @@ export default function AdminPage() {
         <div className="mb-6 flex flex-wrap gap-2">
           {[
             { id: "overview", label: "Overview" },
-            { id: "products", label: "Product & Rules Config" },
+            { id: "payment-settings", label: "Settings → Manual UPI" },
             { id: "upi", label: "UPI Verification" },
+            { id: "products", label: "Product & Rules Config" },
             { id: "simulator", label: "Trading Simulator" },
             { id: "payouts", label: "Payout Queue" },
             { id: "audit", label: "Audit Log" },
@@ -97,6 +172,7 @@ export default function AdminPage() {
               onClick={() => {
                 setSection(t.id as typeof section);
                 if (t.id === "upi") loadUpiSubmissions();
+                if (t.id === "payment-settings") loadUpiSettings();
               }}
               className={
                 section === t.id
@@ -108,6 +184,135 @@ export default function AdminPage() {
             </button>
           ))}
         </div>
+
+        {section === "payment-settings" && (
+          <form onSubmit={saveSettings} className="grid gap-6 lg:grid-cols-12">
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-7">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Settings → Payment Methods → Manual UPI</h2>
+                  <p className="text-xs text-slate-500">Stored locally in gitignored storage — never committed to GitHub.</p>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={upiSettings.enabled}
+                    onChange={(e) => setUpiSettings((p) => ({ ...p, enabled: e.target.checked }))}
+                  />
+                  Enabled
+                </label>
+              </div>
+
+              {settingsMsg && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900">
+                  {settingsMsg}
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">UPI ID</label>
+                  <input
+                    value={upiSettings.upiId}
+                    onChange={(e) => setUpiSettings((p) => ({ ...p, upiId: e.target.value }))}
+                    placeholder="yourname@bank"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Recipient Name</label>
+                  <input
+                    value={upiSettings.recipientName}
+                    onChange={(e) => setUpiSettings((p) => ({ ...p, recipientName: e.target.value }))}
+                    placeholder="Account holder name"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">USD-to-INR Rate</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={upiSettings.usdToInrRate}
+                    onChange={(e) => setUpiSettings((p) => ({ ...p, usdToInrRate: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Fixed $1 Launch Offer INR Price</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={upiSettings.promoFixedInr}
+                    onChange={(e) => setUpiSettings((p) => ({ ...p, promoFixedInr: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm outline-none focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Payment Instructions</label>
+                <textarea
+                  rows={3}
+                  value={upiSettings.instructions}
+                  onChange={(e) => setUpiSettings((p) => ({ ...p, instructions: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                {savingSettings ? "Saving..." : "Save Payment Settings"}
+              </button>
+            </div>
+
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-5">
+              <h3 className="text-sm font-bold text-slate-900">UPI QR Code Image</h3>
+              <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 p-4">
+                {upiSettings.qrImageDataUrl ? (
+                  <img
+                    src={upiSettings.qrImageDataUrl}
+                    alt="Configured UPI QR Preview"
+                    className="max-h-64 w-auto rounded-lg border border-slate-200 bg-white object-contain p-2 shadow-sm"
+                  />
+                ) : (
+                  <p className="text-center text-xs text-slate-500">
+                    No QR code uploaded yet.<br />Upload PNG, JPG, or WEBP below.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-700">
+                  <Upload className="h-4 w-4" />
+                  {upiSettings.qrImageDataUrl ? "Replace QR" : "Upload QR Code"}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => handleQrUpload(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                {upiSettings.qrImageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setUpiSettings((p) => ({ ...p, qrImageDataUrl: null }))}
+                    className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Remove
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Requires Admin login (<code className="font-mono">admin@dhanfunded.example.com</code>) to save.
+              </p>
+            </div>
+          </form>
+        )}
 
         {section === "overview" && (
           <div className="space-y-6">
@@ -130,7 +335,7 @@ export default function AdminPage() {
                 Production Activation Gate Active
               </div>
               <p className="mt-1 text-blue-800">
-                All live financial actions stay disabled until merchant approval, licensed MT5 Manager API access, and legal/compliance review are completed.
+                Open <strong>Settings → Manual UPI</strong> above to upload your QR code and edit your UPI ID without touching source code.
               </p>
             </div>
           </div>
@@ -217,7 +422,6 @@ export default function AdminPage() {
                 Admin Only · Sandbox Only
               </span>
             </div>
-
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {SCENARIOS.map((s) => (
                 <button
@@ -230,7 +434,6 @@ export default function AdminPage() {
                 </button>
               ))}
             </div>
-
             {simResult && (
               <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 font-mono text-xs text-blue-900">
                 {simResult}
@@ -241,13 +444,13 @@ export default function AdminPage() {
 
         {section === "payouts" && (
           <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-            No live payout requests exist in sandbox mode. Verified payout requests require dual approval for high-value settlements and KYC/AML clearance.
+            No live payout requests exist in sandbox mode. Verified payout requests require dual approval and KYC/AML clearance.
           </div>
         )}
 
         {section === "audit" && (
           <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-            All sensitive admin actions (simulation triggers, reinstatement, fee edits, payout approvals, KYC reviews) are logged to <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">AuditLog</code>.
+            All sensitive admin actions (UPI settings updates, simulation triggers, approvals, rejections) are recorded in <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">AuditLog</code>.
           </div>
         )}
       </main>
