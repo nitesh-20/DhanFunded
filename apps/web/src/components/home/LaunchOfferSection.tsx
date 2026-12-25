@@ -30,10 +30,9 @@ export function LaunchOfferSection() {
       <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:px-8">
         {/* Left Column */}
         <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.45 }}
+          initial={{ opacity: 1, y: 0 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
           className="lg:col-span-6"
         >
           <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/15 px-3.5 py-1 text-xs font-semibold text-sky-300">
@@ -88,10 +87,9 @@ export function LaunchOfferSection() {
 
         {/* Right Column — Compact Specifications Card */}
         <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.5, delay: 0.06 }}
+          initial={{ opacity: 1, y: 0 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
           className="rounded-2xl border border-sky-400/25 bg-white/[0.06] p-6 shadow-2xl backdrop-blur-xl lg:col-span-6"
         >
           <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-3">
