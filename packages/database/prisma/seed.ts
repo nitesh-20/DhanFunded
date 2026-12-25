@@ -25,11 +25,12 @@ async function main() {
   // 2. Dhan Instant Product Tiers
   const tiers = [
     { sku: "DHAN-INST-1500", name: "Dhan Instant $1,500", size: "1500", fee: "19", popular: false, sortOrder: 1 },
-    { sku: "DHAN-INST-5000", name: "Dhan Instant $5,000", size: "5000", fee: "49", popular: false, sortOrder: 2 },
-    { sku: "DHAN-INST-10000", name: "Dhan Instant $10,000", size: "10000", fee: "89", popular: true, sortOrder: 3 },
-    { sku: "DHAN-INST-25000", name: "Dhan Instant $25,000", size: "25000", fee: "199", popular: false, sortOrder: 4 },
-    { sku: "DHAN-INST-50000", name: "Dhan Instant $50,000", size: "50000", fee: "349", popular: false, sortOrder: 5 },
-    { sku: "DHAN-INST-100000", name: "Dhan Instant $100,000", size: "100000", fee: "599", popular: false, sortOrder: 6 },
+    { sku: "DHAN-INST-2500", name: "Dhan Instant $2,500 (Launch Offer)", size: "2500", fee: "1", popular: true, sortOrder: 2 },
+    { sku: "DHAN-INST-5000", name: "Dhan Instant $5,000", size: "5000", fee: "49", popular: false, sortOrder: 3 },
+    { sku: "DHAN-INST-10000", name: "Dhan Instant $10,000", size: "10000", fee: "89", popular: true, sortOrder: 4 },
+    { sku: "DHAN-INST-25000", name: "Dhan Instant $25,000", size: "25000", fee: "199", popular: false, sortOrder: 5 },
+    { sku: "DHAN-INST-50000", name: "Dhan Instant $50,000", size: "50000", fee: "349", popular: false, sortOrder: 6 },
+    { sku: "DHAN-INST-100000", name: "Dhan Instant $100,000", size: "100000", fee: "599", popular: false, sortOrder: 7 },
   ];
 
   for (const tier of tiers) {

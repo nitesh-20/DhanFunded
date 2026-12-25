@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { LaunchOfferBanner } from "@/components/home/LaunchOfferBanner";
 import { HeroChartPreview } from "@/components/home/HeroChartPreview";
 import { PricingSection } from "@/components/home/PricingSection";
 import { CalculatorsSection } from "@/components/home/CalculatorsSection";
@@ -41,6 +42,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
+      <LaunchOfferBanner />
       <Navbar dark />
 
       {/* Hero Section — Dark Navy inspired by uploaded reference */}

@@ -62,4 +62,8 @@ uploads/
 kyc-documents/
 next-env.d.ts
 apps/web/next-env.d.ts
+apps/web/public/private-local/
+*upi-qr*
+*phonepe*
+
 
