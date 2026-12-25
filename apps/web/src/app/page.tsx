@@ -17,6 +17,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { HeroChartPreview } from "@/components/home/HeroChartPreview";
 import { PricingSection } from "@/components/home/PricingSection";
+import { CalculatorsSection } from "@/components/home/CalculatorsSection";
 import { FAQ_ITEMS } from "@/lib/data";
 
 const FEATURES = [
@@ -158,6 +159,9 @@ export default function HomePage() {
 
       {/* Interactive Pricing */}
       <PricingSection />
+
+      {/* Interactive Financial Calculators */}
+      <CalculatorsSection />
 
       {/* FAQ Accordion */}
       <section className="border-t border-slate-200 bg-slate-50 py-20">
