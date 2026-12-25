@@ -8,10 +8,13 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { Decimal } from "decimal.js";
 import crypto, { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import {
   decryptCredential,
   encryptCredential,
@@ -746,19 +749,125 @@ export class AppController {
   }
 
   // =========================================================================
-  // Manual UPI Verification Workflow (Personal UPI ID NEVER hardcoded)
+  // Manual UPI Verification & Persistent Settings (gitignored local storage)
+  // Personal QR images and UPI IDs are NEVER committed to GitHub.
   // =========================================================================
+  private getUpiStorePath(): string {
+    return path.resolve(process.cwd(), "data/private-payments/upi-settings.json");
+  }
+
+  private loadUpiSettings(): {
+    enabled: boolean;
+    upiId: string;
+    recipientName: string;
+    usdToInrRate: string;
+    promoFixedInr: string;
+    instructions: string;
+    qrImageDataUrl: string | null;
+    updatedAt: string | null;
+  } {
+    const filePath = this.getUpiStorePath();
+    if (fs.existsSync(filePath)) {
+      try {
+        return JSON.parse(fs.readFileSync(filePath, "utf8"));
+      } catch {
+        // fall through to safe defaults
+      }
+    }
+    return {
+      enabled: true,
+      upiId: process.env.SANDBOX_UPI_ID ?? "",
+      recipientName: process.env.SANDBOX_UPI_RECIPIENT ?? "",
+      usdToInrRate: process.env.UPI_USD_TO_INR_RATE ?? "84",
+      promoFixedInr: process.env.UPI_PROMO_FIXED_INR ?? "84",
+      instructions:
+        "Scan the QR code or copy the UPI ID to complete your transfer, then submit the 12-digit UTR / transaction reference below for verification.",
+      qrImageDataUrl: null,
+      updatedAt: null,
+    };
+  }
+
   @Get("payments/upi/config")
   getUpiConfig() {
+    const settings = this.loadUpiSettings();
     return {
       mode: process.env.DHANFUNDED_MODE ?? "sandbox",
-      configured: Boolean(process.env.SANDBOX_UPI_ID),
-      upiIdDisplay: process.env.SANDBOX_UPI_ID ?? "sandbox-merchant@example.upi",
-      inrRateConfigured: Boolean(process.env.UPI_USD_TO_INR_RATE),
-      inrPerUsd: process.env.UPI_USD_TO_INR_RATE ?? null,
+      enabled: settings.enabled,
+      configured: Boolean(settings.upiId || settings.qrImageDataUrl),
+      upiId: settings.upiId,
+      recipientName: settings.recipientName,
+      usdToInrRate: settings.usdToInrRate,
+      promoFixedInr: settings.promoFixedInr,
+      instructions: settings.instructions,
+      qrImageDataUrl: settings.qrImageDataUrl,
+      updatedAt: settings.updatedAt,
       livePaymentsEnabled: process.env.ENABLE_LIVE_PAYMENTS === "true",
-      notice: "Sandbox manual UPI workflow. Never mark an order paid solely from UTR submission or screenshot upload.",
     };
+  }
+
+  @Put("admin/payments/upi/settings")
+  saveUpiSettings(
+    @Body()
+    body: {
+      enabled?: boolean;
+      upiId?: string;
+      recipientName?: string;
+      usdToInrRate?: string;
+      promoFixedInr?: string;
+      instructions?: string;
+      qrImageDataUrl?: string | null;
+    },
+    @Headers("authorization") authHeader?: string,
+  ) {
+    const claims = this.requireAdmin(authHeader);
+    const current = this.loadUpiSettings();
+
+    if (
+      body.qrImageDataUrl &&
+      !/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(body.qrImageDataUrl)
+    ) {
+      throw new HttpException(
+        { message: "QR code image must be a valid PNG, JPG, or WEBP image." },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const updated = {
+      enabled: typeof body.enabled === "boolean" ? body.enabled : current.enabled,
+      upiId: typeof body.upiId === "string" ? body.upiId.trim() : current.upiId,
+      recipientName:
+        typeof body.recipientName === "string"
+          ? body.recipientName.trim()
+          : current.recipientName,
+      usdToInrRate:
+        typeof body.usdToInrRate === "string" && Number(body.usdToInrRate) > 0
+          ? body.usdToInrRate.trim()
+          : current.usdToInrRate,
+      promoFixedInr:
+        typeof body.promoFixedInr === "string" && Number(body.promoFixedInr) > 0
+          ? body.promoFixedInr.trim()
+          : current.promoFixedInr,
+      instructions:
+        typeof body.instructions === "string"
+          ? body.instructions.trim()
+          : current.instructions,
+      qrImageDataUrl:
+        body.qrImageDataUrl === undefined ? current.qrImageDataUrl : body.qrImageDataUrl,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const filePath = this.getUpiStorePath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(updated, null, 2), "utf8");
+
+    recordAudit(claims.sub, "UPI_SETTINGS_UPDATED", "PaymentConfig", "manual-upi", {
+      enabled: updated.enabled,
+      hasQr: Boolean(updated.qrImageDataUrl),
+      usdToInrRate: updated.usdToInrRate,
+      promoFixedInr: updated.promoFixedInr,
+    });
+
+    return { saved: true, settings: updated };
   }
 
   @Post("payments/upi/submit")

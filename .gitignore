@@ -65,5 +65,7 @@ apps/web/next-env.d.ts
 apps/web/public/private-local/
 *upi-qr*
 *phonepe*
+data/private-payments/
+
 
 
