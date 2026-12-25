@@ -1,0 +1,717 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+enum RoleName {
+  TRADER
+  SUPPORT_AGENT
+  RISK_MANAGER
+  FINANCE_MANAGER
+  COMPLIANCE_OFFICER
+  SUPER_ADMIN
+}
+
+enum KycStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+  RESUBMISSION_REQUIRED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  DISPUTED
+}
+
+enum AccountStatus {
+  PENDING_PAYMENT
+  PAYMENT_CONFIRMED
+  PROVISIONING
+  ACTIVE
+  UNDER_REVIEW
+  BREACHED
+  SUSPENDED
+  CLOSED
+}
+
+enum PayoutStatus {
+  REQUESTED
+  UNDER_REVIEW
+  KYC_REQUIRED
+  APPROVED
+  PROCESSING
+  PAID
+  REJECTED
+  CANCELLED
+}
+
+enum RiskEventSeverity {
+  INFO
+  WARNING
+  CRITICAL
+  BREACH
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_USER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum LedgerEntryType {
+  DEBIT
+  CREDIT
+}
+
+// =============================================================================
+// Identity, Auth & RBAC
+// =============================================================================
+model User {
+  id                String            @id @default(cuid())
+  email             String            @unique
+  passwordHash      String
+  emailVerifiedAt   DateTime?
+  twoFactorEnabled  Boolean           @default(false)
+  twoFactorSecret   String?
+  isActive          Boolean           @default(true)
+  isSandboxDemo     Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  profile           UserProfile?
+  sessions          Session[]
+  roles             UserRoleAssignment[]
+  kycVerifications  KYCVerification[]
+  orders            Order[]
+  tradingAccounts   TradingAccount[]
+  payoutRequests    PayoutRequest[]
+  referralsOwned    Referral[]        @relation("Referrer")
+  referredBy        Referral[]        @relation("ReferredUser")
+  notifications     Notification[]
+  supportTickets    SupportTicket[]
+  supportMessages   SupportMessage[]
+  auditLogs         AuditLog[]        @relation("Actor")
+  appeals           AccountAppeal[]
+
+  @@index([email])
+}
+
+model UserProfile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  fullName     String
+  phone        String?
+  countryCode  String   @default("IN")
+  dateOfBirth  DateTime?
+  timezone     String   @default("UTC")
+  avatarUrl    String?
+  updatedAt    DateTime @updatedAt
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  refreshHash  String   @unique
+  ipAddress    String?
+  userAgent    String?
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime @default(now())
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Role {
+  id          String               @id @default(cuid())
+  name        RoleName             @unique
+  description String?
+  permissions RolePermission[]
+  users       UserRoleAssignment[]
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  description String?
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRoleAssignment {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model KYCVerification {
+  id              String    @id @default(cuid())
+  userId          String
+  status          KycStatus @default(PENDING)
+  documentType    String
+  documentRefKey  String    // Private S3 object key, never public URL
+  submittedAt     DateTime  @default(now())
+  reviewedAt      DateTime?
+  reviewerNote    String?
+  sanctionsClear  Boolean   @default(false)
+
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+// =============================================================================
+// Products, Pricing & Versioned Trading Rules
+// =============================================================================
+model Product {
+  id          String               @id @default(cuid())
+  sku         String               @unique
+  name        String
+  description String?
+  isActive    Boolean              @default(true)
+  isPopular   Boolean              @default(false)
+  sortOrder   Int                  @default(0)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  prices      ProductPrice[]
+  rules       TradingRuleVersion[]
+  orderItems  OrderItem[]
+}
+
+model ProductPrice {
+  id             String   @id @default(cuid())
+  productId      String
+  accountSizeUsd Decimal  @db.Decimal(14, 2)
+  feeUsd         Decimal  @db.Decimal(10, 2)
+  currency       String   @default("USD")
+  isActive       Boolean  @default(true)
+  effectiveFrom  DateTime @default(now())
+
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, isActive])
+}
+
+model TradingRuleVersion {
+  id                       String           @id @default(cuid())
+  productId                String
+  versionTag               String
+  evaluationPhases         Int              @default(0)
+  profitTargetPercent      Decimal?         @db.Decimal(5, 2)
+  dailyDrawdownPercent     Decimal          @db.Decimal(5, 2)
+  maxDrawdownPercent       Decimal          @db.Decimal(5, 2)
+  maxFloatingLossPercent   Decimal          @db.Decimal(5, 2)
+  profitSplitTraderPercent Decimal          @db.Decimal(5, 2)
+  minPayoutPercent         Decimal          @db.Decimal(5, 2)
+  maxPayoutPercent         Decimal          @db.Decimal(5, 2)
+  resetTimezone            String           @default("UTC")
+  forexLeverage            String           @default("1:50")
+  metalsLeverage           String           @default("1:20")
+  indicesLeverage          String           @default("1:20")
+  weekendHoldingAllowed    Boolean          @default(true)
+  newsTradingAllowed       Boolean          @default(true)
+  expertAdvisorsAllowed    Boolean          @default(true)
+  copyTradingAllowed       Boolean          @default(false)
+  immutableSnapshotAt      DateTime         @default(now())
+
+  product                  Product          @relation(fields: [productId], references: [id])
+  tradingAccounts          TradingAccount[]
+
+  @@unique([productId, versionTag])
+}
+
+// =============================================================================
+// Orders, Payments, Invoices & Coupons
+// =============================================================================
+model Coupon {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  discountPercent Decimal   @db.Decimal(5, 2)
+  maxRedemptions  Int?
+  redemptions     Int       @default(0)
+  isActive        Boolean   @default(true)
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  orders          Order[]
+}
+
+model Order {
+  id             String      @id @default(cuid())
+  orderNumber    String      @unique
+  userId         String
+  couponId       String?
+  status         OrderStatus @default(PENDING)
+  subtotalUsd    Decimal     @db.Decimal(10, 2)
+  discountUsd    Decimal     @default(0) @db.Decimal(10, 2)
+  taxUsd         Decimal     @default(0) @db.Decimal(10, 2)
+  totalUsd       Decimal     @db.Decimal(10, 2)
+  idempotencyKey String      @unique
+  acceptedRulesAt DateTime
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  user           User        @relation(fields: [userId], references: [id])
+  coupon         Coupon?     @relation(fields: [couponId], references: [id])
+  items          OrderItem[]
+  payments       Payment[]
+  invoice        Invoice?
+  accounts       TradingAccount[]
+
+  @@index([userId, status])
+}
+
+model OrderItem {
+  id             String  @id @default(cuid())
+  orderId        String
+  productId      String
+  accountSizeUsd Decimal @db.Decimal(14, 2)
+  unitFeeUsd     Decimal @db.Decimal(10, 2)
+  platform       String  @default("MT5")
+
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product        Product @relation(fields: [productId], references: [id])
+}
+
+model Payment {
+  id                String                @id @default(cuid())
+  orderId           String
+  provider          String                // SANDBOX | STRIPE | RAZORPAY
+  providerRef       String                @unique
+  method            String                // CARD | UPI | NET_BANKING | CRYPTO
+  status            PaymentStatus         @default(INITIATED)
+  amountUsd         Decimal               @db.Decimal(10, 2)
+  currency          String                @default("USD")
+  verifiedAt        DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  order             Order                 @relation(fields: [orderId], references: [id])
+  webhookEvents     PaymentWebhookEvent[]
+
+  @@index([orderId, status])
+}
+
+model PaymentWebhookEvent {
+  id              String   @id @default(cuid())
+  paymentId       String?
+  provider        String
+  externalEventId String   @unique
+  eventType       String
+  signatureValid  Boolean
+  payloadHash     String
+  processedAt     DateTime @default(now())
+
+  payment         Payment? @relation(fields: [paymentId], references: [id])
+}
+
+model Invoice {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  invoiceNumber String   @unique
+  issuedAt      DateTime @default(now())
+  totalUsd      Decimal  @db.Decimal(10, 2)
+  pdfStorageKey String?
+
+  order         Order    @relation(fields: [orderId], references: [id])
+}
+
+// =============================================================================
+// Trading Accounts, Credentials, Trades & Risk Snapshots
+// =============================================================================
+model TradingAccount {
+  id                String              @id @default(cuid())
+  userId            String
+  orderId           String
+  ruleVersionId     String
+  loginId           String?             @unique
+  server            String?
+  platform          String              @default("MT5")
+  provider          String              @default("SANDBOX_SIMULATOR")
+  isSimulated       Boolean             @default(true)
+  status            AccountStatus       @default(PENDING_PAYMENT)
+  initialBalanceUsd Decimal             @db.Decimal(14, 2)
+  currentBalanceUsd Decimal             @db.Decimal(14, 2)
+  currentEquityUsd  Decimal             @db.Decimal(14, 2)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  user              User                @relation(fields: [userId], references: [id])
+  order             Order               @relation(fields: [orderId], references: [id])
+  ruleVersion       TradingRuleVersion  @relation(fields: [ruleVersionId], references: [id])
+  credential        TradingCredential?
+  trades            Trade[]
+  positions         Position[]
+  equitySnapshots   EquitySnapshot[]
+  balanceSnapshots  BalanceSnapshot[]
+  dailyRiskSnaps    DailyRiskSnapshot[]
+  riskEvents        RiskEvent[]
+  breaches          AccountBreach[]
+  appeals           AccountAppeal[]
+  provisioningJobs  ProvisioningJob[]
+  payoutRequests    PayoutRequest[]
+
+  @@index([userId, status])
+}
+
+model TradingCredential {
+  id                     String         @id @default(cuid())
+  tradingAccountId       String         @unique
+  encryptedTradingPass   String         // AES-256-GCM ciphertext
+  encryptedInvestorPass  String         // AES-256-GCM ciphertext
+  ivHex                  String
+  authTagHex             String
+  updatedAt              DateTime       @updatedAt
+
+  tradingAccount         TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+}
+
+model Trade {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  ticketId         String         @unique
+  symbol           String
+  side             String
+  volume           Decimal        @db.Decimal(10, 4)
+  openPrice        Decimal        @db.Decimal(16, 6)
+  closePrice       Decimal        @db.Decimal(16, 6)
+  realizedPnl      Decimal        @db.Decimal(14, 2)
+  commission       Decimal        @db.Decimal(10, 2)
+  swap             Decimal        @db.Decimal(10, 2)
+  openedAt         DateTime
+  closedAt         DateTime
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+
+  @@index([tradingAccountId, closedAt])
+}
+
+model Position {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  positionId       String         @unique
+  symbol           String
+  side             String
+  volume           Decimal        @db.Decimal(10, 4)
+  openPrice        Decimal        @db.Decimal(16, 6)
+  currentPrice     Decimal        @db.Decimal(16, 6)
+  floatingPnl      Decimal        @db.Decimal(14, 2)
+  commission       Decimal        @db.Decimal(10, 2)
+  swap             Decimal        @db.Decimal(10, 2)
+  openedAt         DateTime
+  updatedAt        DateTime       @updatedAt
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+}
+
+model EquitySnapshot {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  equityUsd        Decimal        @db.Decimal(14, 2)
+  balanceUsd       Decimal        @db.Decimal(14, 2)
+  recordedAt       DateTime       @default(now())
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+
+  @@index([tradingAccountId, recordedAt])
+}
+
+model BalanceSnapshot {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  balanceUsd       Decimal        @db.Decimal(14, 2)
+  recordedAt       DateTime       @default(now())
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+}
+
+model DailyRiskSnapshot {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  tradingDateUtc   DateTime
+  dayStartBalance  Decimal        @db.Decimal(14, 2)
+  dayStartEquity   Decimal        @db.Decimal(14, 2)
+  dailyReference   Decimal        @db.Decimal(14, 2)
+  dailyLossFloor   Decimal        @db.Decimal(14, 2)
+  maxLossFloor     Decimal        @db.Decimal(14, 2)
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([tradingAccountId, tradingDateUtc])
+}
+
+model RiskEvent {
+  id               String            @id @default(cuid())
+  tradingAccountId String
+  eventId          String            @unique
+  severity         RiskEventSeverity
+  code             String
+  message          String
+  evidenceJson     Json?
+  occurredAt       DateTime          @default(now())
+
+  tradingAccount   TradingAccount    @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+
+  @@index([tradingAccountId, occurredAt])
+}
+
+model AccountBreach {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  reason           String
+  evidenceJson     Json
+  breachedAt       DateTime       @default(now())
+  reinstatedAt     DateTime?
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+}
+
+model AccountAppeal {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  userId           String
+  reason           String
+  status           String         @default("PENDING")
+  adminNote        String?
+  createdAt        DateTime       @default(now())
+  resolvedAt       DateTime?
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+  user             User           @relation(fields: [userId], references: [id])
+}
+
+model ProvisioningJob {
+  id               String         @id @default(cuid())
+  tradingAccountId String
+  status           String         @default("QUEUED")
+  attempts         Int            @default(0)
+  lastError        String?
+  createdAt        DateTime       @default(now())
+  completedAt      DateTime?
+
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+}
+
+// =============================================================================
+// Payouts & Double-Entry Financial Ledger
+// =============================================================================
+model PayoutRequest {
+  id                 String              @id @default(cuid())
+  userId             String
+  tradingAccountId   String
+  status             PayoutStatus        @default(REQUESTED)
+  requestedAmountUsd Decimal             @db.Decimal(14, 2)
+  traderNetUsd       Decimal             @db.Decimal(14, 2)
+  firmShareUsd       Decimal             @db.Decimal(14, 2)
+  payoutMethod       String
+  destinationSummary String
+  rejectionReason    String?
+  idempotencyKey     String              @unique
+  requestedAt        DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id])
+  tradingAccount     TradingAccount      @relation(fields: [tradingAccountId], references: [id])
+  transactions       PayoutTransaction[]
+
+  @@index([userId, status])
+}
+
+model PayoutTransaction {
+  id              String        @id @default(cuid())
+  payoutRequestId String
+  providerRef     String        @unique
+  amountUsd       Decimal       @db.Decimal(14, 2)
+  confirmedAt     DateTime      @default(now())
+  receiptKey      String?
+
+  payoutRequest   PayoutRequest @relation(fields: [payoutRequestId], references: [id])
+}
+
+model LedgerAccount {
+  id        String        @id @default(cuid())
+  code      String        @unique
+  name      String
+  category  String        // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
+  currency  String        @default("USD")
+  entries   LedgerEntry[]
+}
+
+model LedgerEntry {
+  id              String          @id @default(cuid())
+  ledgerAccountId String
+  journalId       String
+  type            LedgerEntryType
+  amountUsd       Decimal         @db.Decimal(14, 2)
+  description     String
+  referenceId     String?
+  postedAt        DateTime        @default(now())
+
+  ledgerAccount   LedgerAccount   @relation(fields: [ledgerAccountId], references: [id])
+
+  @@index([journalId])
+  @@index([referenceId])
+}
+
+// =============================================================================
+// Affiliates, Notifications, Support & CMS
+// =============================================================================
+model Referral {
+  id             String                @id @default(cuid())
+  referrerUserId String
+  referredUserId String?
+  code           String                @unique
+  clicks         Int                   @default(0)
+  createdAt      DateTime              @default(now())
+
+  referrer       User                  @relation("Referrer", fields: [referrerUserId], references: [id])
+  referredUser   User?                 @relation("ReferredUser", fields: [referredUserId], references: [id])
+  commissions    AffiliateCommission[]
+}
+
+model AffiliateCommission {
+  id          String   @id @default(cuid())
+  referralId  String
+  orderId     String   @unique
+  amountUsd   Decimal  @db.Decimal(10, 2)
+  ratePercent Decimal  @db.Decimal(5, 2)
+  status      String   @default("PENDING") // PENDING | APPROVED | PAID | REVERSED
+  createdAt   DateTime @default(now())
+
+  referral    Referral @relation(fields: [referralId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  category  String
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model SupportTicket {
+  id        String           @id @default(cuid())
+  userId    String
+  subject   String
+  category  String
+  priority  TicketPriority   @default(MEDIUM)
+  status    TicketStatus     @default(OPEN)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  user      User             @relation(fields: [userId], references: [id])
+  messages  SupportMessage[]
+}
+
+model SupportMessage {
+  id        String        @id @default(cuid())
+  ticketId  String
+  userId    String
+  body      String
+  isStaff   Boolean       @default(false)
+  createdAt DateTime      @default(now())
+
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id])
+}
+
+model FAQ {
+  id        String   @id @default(cuid())
+  category  String
+  question  String
+  answer    String
+  sortOrder Int      @default(0)
+  published Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+model LegalDocument {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  title     String
+  version   String
+  contentMd String
+  updatedAt DateTime @updatedAt
+}
+
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  severity  String   @default("INFO")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor      User?    @relation("Actor", fields: [actorId], references: [id])
+
+  @@index([action, createdAt])
+}
+
+model SystemConfiguration {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  valueJson Json
+  updatedAt DateTime @updatedAt
+}

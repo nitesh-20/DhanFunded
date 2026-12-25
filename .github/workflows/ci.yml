@@ -1,0 +1,53 @@
+name: DhanFunded CI
+
+on:
+  push:
+    branches: [main, develop, "feature/**"]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate Prisma schema
+        run: npm run db:validate
+
+      - name: Build shared packages
+        run: npm run build:packages
+
+      - name: Typecheck all workspaces
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm run test
+
+      - name: Build web and api apps
+        run: npm run build
+        env:
+          NEXT_PUBLIC_APP_MODE: sandbox
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+
+      - name: Secret hygiene check
+        run: |
+          if git ls-files | grep -E '^\.env(\.local|\.production)?$'; then
+            echo "ERROR: .env file committed to repository"
+            exit 1
+          fi

@@ -1,0 +1,28 @@
+{
+  "name": "dhanfunded",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DhanFunded — Instant Funding Proprietary Trading Platform (Sandbox)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@dhanfunded/web",
+    "dev:api": "npm run dev --workspace=@dhanfunded/api",
+    "dev:worker": "npm run dev --workspace=@dhanfunded/worker",
+    "build": "npm run build --workspaces --if-present",
+    "build:packages": "npm run build --workspace=@dhanfunded/types && npm run build --workspace=@dhanfunded/risk-engine && npm run build --workspace=@dhanfunded/trading-integrations",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:generate": "npm run db:generate --workspace=@dhanfunded/database",
+    "db:push": "npm run db:push --workspace=@dhanfunded/database",
+    "db:validate": "npm run db:validate --workspace=@dhanfunded/database",
+    "db:seed": "npm run db:seed --workspace=@dhanfunded/database"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
