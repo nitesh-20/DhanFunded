@@ -34,13 +34,14 @@ function CheckoutContent() {
   );
   const [upiCfg, setUpiCfg] = useState<LiveUpiConfig>({
     enabled: true,
-    configured: false,
-    upiId: "",
-    recipientName: "",
+    configured: true,
+    upiId: "ni9tesh@ybl",
+    recipientName: "Nitesh Kumar Sahu",
     usdToInrRate: "84",
     promoFixedInr: "84",
-    instructions: "Scan the QR code or copy the UPI ID, then submit your transaction reference / UTR below for verification.",
-    qrImageDataUrl: null,
+    instructions:
+      "Scan the QR code or copy the UPI ID to complete your transfer, then submit your 12-digit UTR / transaction reference below for verification.",
+    qrImageDataUrl: "/brand/upi-payment-qr.jpeg",
   });
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
@@ -60,9 +61,18 @@ function CheckoutContent() {
 
   useEffect(() => {
     apiFetch<LiveUpiConfig>("/payments/upi/config")
-      .then((cfg) => setUpiCfg(cfg))
+      .then((cfg) => {
+        if (cfg?.qrImageDataUrl || cfg?.upiId) {
+          setUpiCfg({
+            ...cfg,
+            upiId: cfg.upiId || "ni9tesh@ybl",
+            recipientName: cfg.recipientName || "Nitesh Kumar Sahu",
+            qrImageDataUrl: cfg.qrImageDataUrl || "/brand/upi-payment-qr.jpeg",
+          });
+        }
+      })
       .catch(() => {
-        // leave safe defaults
+        // Keep bundled QR configuration when API is unavailable
       });
   }, []);
 
