@@ -18,7 +18,7 @@ export function HeroChartPreview() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-sky-300">
-            Dhan Instant · $10,000 Sandbox Preview
+            Dhan Instant · $10,000 Account Preview
           </p>
           <h3 className="font-mono text-2xl font-bold text-white">$10,315.00</h3>
         </div>
@@ -88,7 +88,7 @@ export function HeroChartPreview() {
       <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-slate-400">
         <span className="inline-flex items-center gap-1">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-          Demonstration Data (Sandbox)
+          Illustrative Demo Data
         </span>
         <span className="shrink-0 whitespace-nowrap font-mono text-sky-300">Reset: 00:00 UTC</span>
       </div>

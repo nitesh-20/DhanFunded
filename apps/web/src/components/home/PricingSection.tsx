@@ -87,7 +87,7 @@ export function PricingSection() {
             <h3 className="mt-2 font-mono text-4xl font-bold text-slate-900">
               {formatUsd(selected.accountSizeUsd)}
             </h3>
-            <p className="mt-1 text-sm text-slate-600">Simulated Instant Funding Account</p>
+            <p className="mt-1 text-sm text-slate-600">Dhan Instant Funding Account</p>
 
             <div className="mt-6 flex flex-wrap items-baseline gap-2 border-y border-slate-200 py-5">
               <span className="font-mono text-4xl font-extrabold text-blue-600">
@@ -95,7 +95,7 @@ export function PricingSection() {
               </span>
               {isPromo ? (
                 <span className="font-mono text-sm font-semibold text-slate-600">
-                  / ₹84 promotional one-time fee
+                  / ₹84 one-time promotional fee
                 </span>
               ) : (
                 <span className="text-sm text-slate-500">one-time fee</span>

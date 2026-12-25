@@ -28,9 +28,9 @@ export const metadata: Metadata = {
   description:
     "Modern instant funding proprietary trading platform with zero evaluation phases, deterministic risk management, transparent rules, and daily payout eligibility.",
   openGraph: {
-    title: "DhanFunded — Instant Funding Proprietary Trading",
+    title: "DhanFunded — Dhan Instant Funding Account",
     description:
-      "Access instant simulated funding with zero evaluation phases and transparent automated risk management.",
+      "Your Skill. Our Capital. Your Freedom. Simple instant funding rules with zero evaluation phases and transparent risk management.",
     type: "website",
   },
 };
