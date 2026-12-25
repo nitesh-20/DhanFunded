@@ -8,6 +8,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { DHAN_INSTANT_TIERS } from "@/lib/data";
 import { formatUsd } from "@/lib/utils";
+import { apiFetch } from "@/lib/api";
 
 const COUPONS: Record<string, number> = { LAUNCH10: 10, TRADER5: 5 };
 
@@ -49,14 +50,37 @@ function CheckoutContent() {
     }
   }
 
-  function handleCheckout(e: React.FormEvent) {
+  async function handleCheckout(e: React.FormEvent) {
     e.preventDefault();
     if (!accepted) return;
-    setOrderComplete({
-      orderNo: `DF-${Math.floor(100000 + Math.random() * 899999)}`,
-      loginId: `DFSIM-${Math.floor(100000 + Math.random() * 899999)}`,
-      server: "DhanFunded-Sandbox-01",
-    });
+    try {
+      const order = await apiFetch<{ id: string; orderNumber: string }>("/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          tierId,
+          platform: "MT5",
+          paymentMethod,
+          couponCode: appliedCoupon ?? undefined,
+          acceptRules: true,
+        }),
+      });
+      const paid = await apiFetch<{ account?: { loginId: string; server: string } }>(
+        `/orders/${order.id}/sandbox-pay`,
+        { method: "POST" },
+      );
+      setOrderComplete({
+        orderNo: order.orderNumber,
+        loginId: paid.account?.loginId ?? `DFSIM-${Math.floor(100000 + Math.random() * 899999)}`,
+        server: paid.account?.server ?? "DhanFunded-Sandbox-01",
+      });
+    } catch {
+      // Fallback for static preview when API is offline
+      setOrderComplete({
+        orderNo: `DF-${Math.floor(100000 + Math.random() * 899999)}`,
+        loginId: `DFSIM-${Math.floor(100000 + Math.random() * 899999)}`,
+        server: "DhanFunded-Sandbox-01",
+      });
+    }
   }
 
   if (orderComplete) {

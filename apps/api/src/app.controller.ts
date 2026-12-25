@@ -11,10 +11,17 @@ import {
   Query,
 } from "@nestjs/common";
 import { Decimal } from "decimal.js";
-import { randomUUID } from "node:crypto";
-import { encryptCredential, verifyWebhookSignature } from "./security";
+import crypto, { randomUUID } from "node:crypto";
+import {
+  decryptCredential,
+  encryptCredential,
+  hashPassword,
+  signWebhookPayload,
+  verifyPassword,
+  verifyWebhookSignature,
+  type EncryptedPayload,
+} from "./security";
 
-// Note: Keeping local tier catalog aligned with @dhanfunded/types for CommonJS interop.
 interface Tier {
   id: string;
   sku: string;
@@ -24,27 +31,185 @@ interface Tier {
   dailyDrawdownUsd: number;
   maxDrawdownUsd: number;
   maxFloatingLossUsd: number;
+  minPayoutUsd: number;
+  maxPayoutUsd: number;
   popular?: boolean;
 }
 
+interface StoredUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: "TRADER" | "SUPER_ADMIN" | "FINANCE_MANAGER" | "RISK_MANAGER" | "SUPPORT_AGENT";
+  countryCode: string;
+  passwordHash: string;
+  kycStatus: "NOT_SUBMITTED" | "APPROVED";
+  createdAt: string;
+}
+
+interface StoredAccount {
+  id: string;
+  userId: string;
+  orderId: string;
+  loginId: string;
+  server: string;
+  platform: string;
+  provider: "SANDBOX_SIMULATOR";
+  isSimulated: true;
+  status: "ACTIVE" | "BREACHED" | "SUSPENDED";
+  tierName: string;
+  initialBalanceUsd: string;
+  currentBalanceUsd: string;
+  currentEquityUsd: string;
+  dailyDdLimitUsd: string;
+  maxDdLimitUsd: string;
+  floatingLossLimitUsd: string;
+  encryptedTrading: EncryptedPayload;
+  encryptedInvestor: EncryptedPayload;
+  provisionedAt: string;
+}
+
+interface LedgerEntry {
+  id: string;
+  journalId: string;
+  accountCode: string;
+  type: "DEBIT" | "CREDIT";
+  amountUsd: string;
+  description: string;
+  referenceId: string;
+  postedAt: string;
+}
+
+interface AuditRecord {
+  id: string;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
 const TIERS: Tier[] = [
-  { id: "tier-1500", sku: "DHAN-INST-1500", name: "Dhan Instant $1,500", accountSizeUsd: 1500, feeUsd: 19, dailyDrawdownUsd: 45, maxDrawdownUsd: 60, maxFloatingLossUsd: 15 },
-  { id: "tier-5000", sku: "DHAN-INST-5000", name: "Dhan Instant $5,000", accountSizeUsd: 5000, feeUsd: 49, dailyDrawdownUsd: 150, maxDrawdownUsd: 200, maxFloatingLossUsd: 50 },
-  { id: "tier-10000", sku: "DHAN-INST-10000", name: "Dhan Instant $10,000", accountSizeUsd: 10000, feeUsd: 89, dailyDrawdownUsd: 300, maxDrawdownUsd: 400, maxFloatingLossUsd: 100, popular: true },
-  { id: "tier-25000", sku: "DHAN-INST-25000", name: "Dhan Instant $25,000", accountSizeUsd: 25000, feeUsd: 199, dailyDrawdownUsd: 750, maxDrawdownUsd: 1000, maxFloatingLossUsd: 250 },
-  { id: "tier-50000", sku: "DHAN-INST-50000", name: "Dhan Instant $50,000", accountSizeUsd: 50000, feeUsd: 349, dailyDrawdownUsd: 1500, maxDrawdownUsd: 2000, maxFloatingLossUsd: 500 },
-  { id: "tier-100000", sku: "DHAN-INST-100000", name: "Dhan Instant $100,000", accountSizeUsd: 100000, feeUsd: 599, dailyDrawdownUsd: 3000, maxDrawdownUsd: 4000, maxFloatingLossUsd: 1000 },
+  { id: "tier-1500", sku: "DHAN-INST-1500", name: "Dhan Instant $1,500", accountSizeUsd: 1500, feeUsd: 19, dailyDrawdownUsd: 45, maxDrawdownUsd: 60, maxFloatingLossUsd: 15, minPayoutUsd: 15, maxPayoutUsd: 45 },
+  { id: "tier-5000", sku: "DHAN-INST-5000", name: "Dhan Instant $5,000", accountSizeUsd: 5000, feeUsd: 49, dailyDrawdownUsd: 150, maxDrawdownUsd: 200, maxFloatingLossUsd: 50, minPayoutUsd: 50, maxPayoutUsd: 150 },
+  { id: "tier-10000", sku: "DHAN-INST-10000", name: "Dhan Instant $10,000", accountSizeUsd: 10000, feeUsd: 89, dailyDrawdownUsd: 300, maxDrawdownUsd: 400, maxFloatingLossUsd: 100, minPayoutUsd: 100, maxPayoutUsd: 300, popular: true },
+  { id: "tier-25000", sku: "DHAN-INST-25000", name: "Dhan Instant $25,000", accountSizeUsd: 25000, feeUsd: 199, dailyDrawdownUsd: 750, maxDrawdownUsd: 1000, maxFloatingLossUsd: 250, minPayoutUsd: 250, maxPayoutUsd: 750 },
+  { id: "tier-50000", sku: "DHAN-INST-50000", name: "Dhan Instant $50,000", accountSizeUsd: 50000, feeUsd: 349, dailyDrawdownUsd: 1500, maxDrawdownUsd: 2000, maxFloatingLossUsd: 500, minPayoutUsd: 500, maxPayoutUsd: 1500 },
+  { id: "tier-100000", sku: "DHAN-INST-100000", name: "Dhan Instant $100,000", accountSizeUsd: 100000, feeUsd: 599, dailyDrawdownUsd: 3000, maxDrawdownUsd: 4000, maxFloatingLossUsd: 1000, minPayoutUsd: 1000, maxPayoutUsd: 3000 },
 ];
 
-const COUPONS: Record<string, number> = {
-  LAUNCH10: 10,
-  TRADER5: 5,
+const COUPONS: Record<string, number> = { LAUNCH10: 10, TRADER5: 5 };
+const TOKEN_SECRET = process.env.JWT_ACCESS_SECRET ?? "dhanfunded-sandbox-token-secret";
+
+function createToken(user: StoredUser): string {
+  const payload = Buffer.from(
+    JSON.stringify({ sub: user.id, email: user.email, role: user.role, iat: Date.now() }),
+  ).toString("base64url");
+  const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function parseToken(authHeader?: string): { sub: string; email: string; role: string } | null {
+  if (!authHeader?.startsWith("Bearer ")) return null;
+  const token = authHeader.slice(7).trim();
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig) return null;
+  const expected = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// Seeded sandbox users (clearly labeled for local development testing)
+const users = new Map<string, StoredUser>();
+const demoTrader: StoredUser = {
+  id: "usr-demo-trader",
+  email: "demo.trader@dhanfunded.example.com",
+  fullName: "Demo Trader (Sandbox)",
+  role: "TRADER",
+  countryCode: "IN",
+  passwordHash: hashPassword("SandboxDemo123!"),
+  kycStatus: "APPROVED",
+  createdAt: new Date().toISOString(),
 };
+const demoAdmin: StoredUser = {
+  id: "usr-demo-admin",
+  email: "admin@dhanfunded.example.com",
+  fullName: "Sandbox Super Admin",
+  role: "SUPER_ADMIN",
+  countryCode: "IN",
+  passwordHash: hashPassword("AdminSandbox123!"),
+  kycStatus: "APPROVED",
+  createdAt: new Date().toISOString(),
+};
+users.set(demoTrader.email, demoTrader);
+users.set(demoAdmin.email, demoAdmin);
 
 const orders = new Map<string, Record<string, unknown>>();
 const processedWebhookEvents = new Set<string>();
-const accounts = new Map<string, Record<string, unknown>>();
+const accounts = new Map<string, StoredAccount>();
 const payouts = new Map<string, Record<string, unknown>>();
+const tickets = new Map<string, Record<string, unknown>>();
+const ledger: LedgerEntry[] = [];
+const auditLogs: AuditRecord[] = [];
+
+function postDoubleEntry(
+  debitCode: string,
+  creditCode: string,
+  amountUsd: string,
+  description: string,
+  referenceId: string,
+) {
+  const journalId = `jrn_${randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  ledger.push(
+    { id: `le_${randomUUID().slice(0, 8)}`, journalId, accountCode: debitCode, type: "DEBIT", amountUsd, description, referenceId, postedAt: now },
+    { id: `le_${randomUUID().slice(0, 8)}`, journalId, accountCode: creditCode, type: "CREDIT", amountUsd, description, referenceId, postedAt: now },
+  );
+}
+
+function recordAudit(actorId: string, action: string, targetType: string, targetId: string, metadata?: Record<string, unknown>) {
+  auditLogs.unshift({
+    id: `aud_${randomUUID().slice(0, 8)}`,
+    actorId,
+    action,
+    targetType,
+    targetId,
+    metadata,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+// Seed one demo sandbox account with encrypted credentials
+const seededAccount: StoredAccount = {
+  id: "acc-demo-10k",
+  userId: demoTrader.id,
+  orderId: "ord-demo-seed",
+  loginId: "DFSIM-482910",
+  server: "DhanFunded-Sandbox-01",
+  platform: "MT5 (Sandbox)",
+  provider: "SANDBOX_SIMULATOR",
+  isSimulated: true,
+  status: "ACTIVE",
+  tierName: "Dhan Instant $10,000",
+  initialBalanceUsd: "10000.00",
+  currentBalanceUsd: "10315.00",
+  currentEquityUsd: "10298.00",
+  dailyDdLimitUsd: "300.00",
+  maxDdLimitUsd: "400.00",
+  floatingLossLimitUsd: "100.00",
+  encryptedTrading: encryptCredential("Sb!DemoOnly94"),
+  encryptedInvestor: encryptCredential("Ro!Investor94"),
+  provisionedAt: new Date().toISOString(),
+};
+accounts.set(seededAccount.id, seededAccount);
+postDoubleEntry("CASH_SANDBOX", "REV_ACCOUNT_FEES", "89.00", "Seeded sandbox purchase ($10,000)", "ord-demo-seed");
+recordAudit("system", "SEED_SANDBOX_ACCOUNT", "TradingAccount", seededAccount.id, { isSimulated: true });
 
 @Controller("api/v1")
 export class AppController {
@@ -61,6 +226,63 @@ export class AppController {
     };
   }
 
+  // =========================================================================
+  // Auth
+  // =========================================================================
+  @Post("auth/register")
+  register(@Body() body: { fullName?: string; email?: string; password?: string; countryCode?: string }) {
+    const email = (body.email ?? "").trim().toLowerCase();
+    if (!email || !body.fullName || !body.password || body.password.length < 8) {
+      throw new HttpException({ message: "Valid name, email, and password (8+ chars) required." }, HttpStatus.BAD_REQUEST);
+    }
+    if (users.has(email)) {
+      throw new HttpException({ message: "An account with this email already exists." }, HttpStatus.CONFLICT);
+    }
+    const user: StoredUser = {
+      id: `usr_${randomUUID().slice(0, 8)}`,
+      email,
+      fullName: body.fullName.trim(),
+      role: "TRADER",
+      countryCode: (body.countryCode ?? "IN").toUpperCase(),
+      passwordHash: hashPassword(body.password),
+      kycStatus: "NOT_SUBMITTED",
+      createdAt: new Date().toISOString(),
+    };
+    users.set(email, user);
+    recordAudit(user.id, "USER_REGISTERED", "User", user.id, { email });
+    return {
+      token: createToken(user),
+      user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role, kycStatus: user.kycStatus },
+    };
+  }
+
+  @Post("auth/login")
+  @HttpCode(200)
+  login(@Body() body: { email?: string; password?: string }) {
+    const email = (body.email ?? "").trim().toLowerCase();
+    const user = users.get(email);
+    if (!user || !body.password || !verifyPassword(body.password, user.passwordHash)) {
+      throw new HttpException({ message: "Invalid email or password." }, HttpStatus.UNAUTHORIZED);
+    }
+    recordAudit(user.id, "USER_LOGIN", "User", user.id);
+    return {
+      token: createToken(user),
+      user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role, kycStatus: user.kycStatus },
+    };
+  }
+
+  @Get("auth/me")
+  getMe(@Headers("authorization") authHeader?: string) {
+    const claims = parseToken(authHeader);
+    if (!claims) throw new HttpException({ message: "Unauthorized." }, HttpStatus.UNAUTHORIZED);
+    const user = users.get(claims.email);
+    if (!user) throw new HttpException({ message: "User not found." }, HttpStatus.NOT_FOUND);
+    return { id: user.id, email: user.email, fullName: user.fullName, role: user.role, kycStatus: user.kycStatus };
+  }
+
+  // =========================================================================
+  // Catalog, Coupons & Orders
+  // =========================================================================
   @Get("products")
   getProducts() {
     return {
@@ -97,21 +319,17 @@ export class AppController {
       platform?: string;
       paymentMethod?: string;
       couponCode?: string;
-      email?: string;
       acceptRules?: boolean;
     },
+    @Headers("authorization") authHeader?: string,
   ) {
     if (!body.acceptRules) {
-      throw new HttpException(
-        { message: "Trading rules must be accepted before creating an order." },
-        HttpStatus.BAD_REQUEST,
-      );
+      throw new HttpException({ message: "Trading rules must be accepted before checkout." }, HttpStatus.BAD_REQUEST);
     }
     const tier = TIERS.find((t) => t.id === body.tierId);
-    if (!tier) {
-      throw new HttpException({ message: "Selected account tier not found." }, HttpStatus.NOT_FOUND);
-    }
+    if (!tier) throw new HttpException({ message: "Selected tier not found." }, HttpStatus.NOT_FOUND);
 
+    const claims = parseToken(authHeader);
     const subtotal = new Decimal(tier.feeUsd);
     const code = body.couponCode?.trim().toUpperCase();
     const discountPct = code && COUPONS[code] ? COUPONS[code] : 0;
@@ -121,10 +339,14 @@ export class AppController {
     const id = `ord_${randomUUID().slice(0, 8)}`;
     const order = {
       id,
+      userId: claims?.sub ?? demoTrader.id,
       orderNumber: `DF-${Date.now().toString().slice(-6)}`,
       tierId: tier.id,
       tierName: tier.name,
       accountSizeUsd: tier.accountSizeUsd,
+      dailyDdLimitUsd: tier.dailyDrawdownUsd.toFixed(2),
+      maxDdLimitUsd: tier.maxDrawdownUsd.toFixed(2),
+      floatingLossLimitUsd: tier.maxFloatingLossUsd.toFixed(2),
       platform: body.platform ?? "MT5",
       paymentMethod: body.paymentMethod ?? "CARD",
       subtotalUsd: subtotal.toFixed(2),
@@ -137,7 +359,17 @@ export class AppController {
       createdAt: new Date().toISOString(),
     };
     orders.set(id, order);
+    recordAudit(String(order.userId), "ORDER_CREATED", "Order", id, { totalUsd: order.totalUsd });
     return order;
+  }
+
+  @Post("orders/:id/sandbox-pay")
+  @HttpCode(200)
+  triggerSandboxPayment(@Param("id") orderId: string) {
+    const secret = process.env.SANDBOX_PAYMENT_WEBHOOK_SECRET ?? "sandbox_webhook_signing_secret_change_me";
+    const payload = { eventId: `evt_sb_${orderId}`, orderId, status: "SUCCEEDED" };
+    const sig = signWebhookPayload(JSON.stringify(payload), secret);
+    return this.handleSandboxWebhook(payload, sig);
   }
 
   @Post("webhooks/payments/sandbox")
@@ -160,61 +392,103 @@ export class AppController {
     processedWebhookEvents.add(body.eventId);
 
     const order = orders.get(body.orderId);
-    if (!order) {
-      throw new HttpException({ message: "Order not found." }, HttpStatus.NOT_FOUND);
-    }
+    if (!order) throw new HttpException({ message: "Order not found." }, HttpStatus.NOT_FOUND);
 
     if (body.status === "SUCCEEDED") {
       order.status = "CONFIRMED";
       const loginId = `DFSIM-${Math.floor(100000 + Math.random() * 899999)}`;
-      const encryptedCreds = encryptCredential(`Sb!${randomUUID().slice(0, 8)}`);
-      const account = {
+      const account: StoredAccount = {
         id: `acc_${randomUUID().slice(0, 8)}`,
+        userId: String(order.userId),
         orderId: body.orderId,
         loginId,
         server: "DhanFunded-Sandbox-01",
-        platform: order.platform,
+        platform: `${String(order.platform)} (Sandbox)`,
         provider: "SANDBOX_SIMULATOR",
         isSimulated: true,
         status: "ACTIVE",
-        initialBalanceUsd: String(order.accountSizeUsd),
-        currentBalanceUsd: String(order.accountSizeUsd),
-        currentEquityUsd: String(order.accountSizeUsd),
-        encryptedPasswordStored: Boolean(encryptedCreds.ciphertext),
+        tierName: String(order.tierName),
+        initialBalanceUsd: new Decimal(String(order.accountSizeUsd)).toFixed(2),
+        currentBalanceUsd: new Decimal(String(order.accountSizeUsd)).toFixed(2),
+        currentEquityUsd: new Decimal(String(order.accountSizeUsd)).toFixed(2),
+        dailyDdLimitUsd: String(order.dailyDdLimitUsd),
+        maxDdLimitUsd: String(order.maxDdLimitUsd),
+        floatingLossLimitUsd: String(order.floatingLossLimitUsd),
+        encryptedTrading: encryptCredential(`Sb!${randomUUID().slice(0, 8)}`),
+        encryptedInvestor: encryptCredential(`Ro!${randomUUID().slice(0, 8)}`),
         provisionedAt: new Date().toISOString(),
       };
-      accounts.set(String(account.id), account);
-      return { received: true, duplicate: false, orderStatus: "CONFIRMED", account };
+      accounts.set(account.id, account);
+      postDoubleEntry("CASH_SANDBOX", "REV_ACCOUNT_FEES", String(order.totalUsd), `Sandbox purchase ${String(order.orderNumber)}`, body.orderId);
+      recordAudit("webhook:sandbox", "ACCOUNT_PROVISIONED", "TradingAccount", account.id, { loginId, orderId: body.orderId });
+      return {
+        received: true,
+        duplicate: false,
+        orderStatus: "CONFIRMED",
+        account: this.sanitizeAccount(account),
+      };
     }
 
     order.status = "FAILED";
     return { received: true, duplicate: false, orderStatus: "FAILED" };
   }
 
+  private sanitizeAccount(a: StoredAccount) {
+    return {
+      id: a.id,
+      userId: a.userId,
+      orderId: a.orderId,
+      loginId: a.loginId,
+      server: a.server,
+      platform: a.platform,
+      provider: a.provider,
+      isSimulated: a.isSimulated,
+      status: a.status,
+      tierName: a.tierName,
+      initialBalanceUsd: a.initialBalanceUsd,
+      currentBalanceUsd: a.currentBalanceUsd,
+      currentEquityUsd: a.currentEquityUsd,
+      dailyDdLimitUsd: a.dailyDdLimitUsd,
+      maxDdLimitUsd: a.maxDdLimitUsd,
+      floatingLossLimitUsd: a.floatingLossLimitUsd,
+      provisionedAt: a.provisionedAt,
+    };
+  }
+
   @Get("accounts")
   listAccounts() {
     return {
       isSimulated: true,
-      accounts: Array.from(accounts.values()),
+      accounts: Array.from(accounts.values()).map((a) => this.sanitizeAccount(a)),
     };
   }
 
-  @Get("orders/:id")
-  getOrder(@Param("id") id: string) {
-    const order = orders.get(id);
-    if (!order) {
-      throw new HttpException({ message: "Order not found." }, HttpStatus.NOT_FOUND);
+  @Get("accounts/:id/credentials")
+  getCredentials(@Param("id") id: string, @Headers("authorization") authHeader?: string) {
+    const claims = parseToken(authHeader);
+    if (!claims) throw new HttpException({ message: "Authentication required to reveal credentials." }, HttpStatus.UNAUTHORIZED);
+    const account = accounts.get(id);
+    if (!account) throw new HttpException({ message: "Account not found." }, HttpStatus.NOT_FOUND);
+    if (claims.role !== "SUPER_ADMIN" && claims.sub !== account.userId) {
+      throw new HttpException({ message: "Forbidden." }, HttpStatus.FORBIDDEN);
     }
-    return order;
+    recordAudit(claims.sub, "CREDENTIAL_REVEALED", "TradingAccount", account.id);
+    return {
+      loginId: account.loginId,
+      server: account.server,
+      isSimulated: true,
+      tradingPassword: decryptCredential(account.encryptedTrading),
+      investorPassword: decryptCredential(account.encryptedInvestor),
+    };
   }
 
+  // =========================================================================
+  // Payouts & Double-Entry Ledger
+  // =========================================================================
   @Get("payouts")
   listPayouts(@Query("status") status?: string) {
     const list = Array.from(payouts.values());
-    return {
-      isSimulated: true,
-      payouts: status ? list.filter((p) => p.status === status) : list,
-    };
+    return { isSimulated: true, payouts: status ? list.filter((p) => p.status === status) : list };
   }
 
   @Post("payouts")
@@ -225,27 +499,163 @@ export class AppController {
       requestedAmountUsd?: string;
       payoutMethod?: string;
       destinationSummary?: string;
+      idempotencyKey?: string;
     },
   ) {
     const amount = new Decimal(body.requestedAmountUsd ?? "0");
     if (amount.lessThanOrEqualTo(0)) {
       throw new HttpException({ message: "Invalid payout amount." }, HttpStatus.BAD_REQUEST);
     }
-    const traderNet = amount.mul(0.8);
-    const firmShare = amount.mul(0.2);
+    const acct = accounts.get(body.tradingAccountId ?? "acc-demo-10k");
+    if (!acct) throw new HttpException({ message: "Trading account not found." }, HttpStatus.NOT_FOUND);
+    const min = new Decimal(acct.initialBalanceUsd).mul("0.01");
+    const max = new Decimal(acct.initialBalanceUsd).mul("0.03");
+    if (amount.lessThan(min) || amount.greaterThan(max)) {
+      throw new HttpException(
+        { message: `Payout must be between $${min.toFixed(2)} and $${max.toFixed(2)} (1%–3% of initial balance).` },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (body.idempotencyKey) {
+      const existing = Array.from(payouts.values()).find((p) => p.idempotencyKey === body.idempotencyKey);
+      if (existing) return existing;
+    }
+
+    const traderNet = amount.mul("0.8");
+    const firmShare = amount.mul("0.2");
     const payout = {
       id: `pay_${randomUUID().slice(0, 8)}`,
-      tradingAccountId: body.tradingAccountId ?? "demo-account",
+      tradingAccountId: acct.id,
+      loginId: acct.loginId,
       status: "REQUESTED",
       requestedAmountUsd: amount.toFixed(2),
       traderNetUsd: traderNet.toFixed(2),
       firmShareUsd: firmShare.toFixed(2),
       payoutMethod: body.payoutMethod ?? "BANK_TRANSFER",
       destinationSummary: body.destinationSummary ?? "Verified Sandbox Destination",
+      idempotencyKey: body.idempotencyKey ?? `idem_${randomUUID().slice(0, 8)}`,
       isSimulated: true,
       requestedAt: new Date().toISOString(),
     };
     payouts.set(payout.id, payout);
+    postDoubleEntry("EXP_TRADER_PAYOUTS", "LIAB_TRADER_PAYOUTS", traderNet.toFixed(2), `Payout reservation ${payout.id}`, payout.id);
+    recordAudit(acct.userId, "PAYOUT_REQUESTED", "PayoutRequest", payout.id, { requestedAmountUsd: payout.requestedAmountUsd });
+    return payout;
+  }
+
+  @Get("ledger")
+  getLedger() {
+    let debits = new Decimal(0);
+    let credits = new Decimal(0);
+    for (const e of ledger) {
+      if (e.type === "DEBIT") debits = debits.add(e.amountUsd);
+      else credits = credits.add(e.amountUsd);
+    }
+    return {
+      balanced: debits.equals(credits),
+      totalDebitsUsd: debits.toFixed(2),
+      totalCreditsUsd: credits.toFixed(2),
+      entries: ledger,
+    };
+  }
+
+  // =========================================================================
+  // Support Tickets
+  // =========================================================================
+  @Get("support/tickets")
+  listTickets() {
+    return { tickets: Array.from(tickets.values()) };
+  }
+
+  @Post("support/tickets")
+  createTicket(@Body() body: { subject?: string; category?: string; email?: string; message?: string }) {
+    if (!body.subject || !body.message) {
+      throw new HttpException({ message: "Subject and message are required." }, HttpStatus.BAD_REQUEST);
+    }
+    const ticket = {
+      id: `tkt_${randomUUID().slice(0, 8)}`,
+      subject: body.subject,
+      category: body.category ?? "GENERAL",
+      email: body.email ?? "anonymous@dhanfunded.example.com",
+      message: body.message,
+      status: "OPEN",
+      createdAt: new Date().toISOString(),
+    };
+    tickets.set(ticket.id, ticket);
+    recordAudit("user", "SUPPORT_TICKET_CREATED", "SupportTicket", ticket.id);
+    return ticket;
+  }
+
+  // =========================================================================
+  // Admin Portal Endpoints (RBAC enforced)
+  // =========================================================================
+  private requireAdmin(authHeader?: string) {
+    const claims = parseToken(authHeader);
+    if (!claims) throw new HttpException({ message: "Authentication required." }, HttpStatus.UNAUTHORIZED);
+    if (!["SUPER_ADMIN", "FINANCE_MANAGER", "RISK_MANAGER"].includes(claims.role)) {
+      throw new HttpException({ message: "Admin authorization required." }, HttpStatus.FORBIDDEN);
+    }
+    return claims;
+  }
+
+  @Get("admin/overview")
+  getAdminOverview(@Headers("authorization") authHeader?: string) {
+    this.requireAdmin(authHeader);
+    return {
+      mode: "sandbox",
+      livePaymentsEnabled: false,
+      liveMt5ProvisioningEnabled: false,
+      livePayoutsEnabled: false,
+      registeredUsers: users.size,
+      activeAccounts: accounts.size,
+      totalOrders: orders.size,
+      pendingPayouts: Array.from(payouts.values()).filter((p) => p.status === "REQUESTED").length,
+      openTickets: tickets.size,
+      ledgerEntries: ledger.length,
+    };
+  }
+
+  @Get("admin/users")
+  getAdminUsers(@Headers("authorization") authHeader?: string) {
+    this.requireAdmin(authHeader);
+    return {
+      users: Array.from(users.values()).map((u) => ({
+        id: u.id,
+        email: u.email,
+        fullName: u.fullName,
+        role: u.role,
+        kycStatus: u.kycStatus,
+        createdAt: u.createdAt,
+      })),
+    };
+  }
+
+  @Get("admin/audit-logs")
+  getAdminAuditLogs(@Headers("authorization") authHeader?: string) {
+    this.requireAdmin(authHeader);
+    return { logs: auditLogs.slice(0, 100) };
+  }
+
+  @Post("admin/payouts/:id/approve")
+  @HttpCode(200)
+  approvePayout(@Param("id") id: string, @Headers("authorization") authHeader?: string) {
+    const claims = this.requireAdmin(authHeader);
+    const payout = payouts.get(id);
+    if (!payout) throw new HttpException({ message: "Payout not found." }, HttpStatus.NOT_FOUND);
+    payout.status = "APPROVED";
+    recordAudit(claims.sub, "PAYOUT_APPROVED", "PayoutRequest", id);
+    return payout;
+  }
+
+  @Post("admin/payouts/:id/reject")
+  @HttpCode(200)
+  rejectPayout(@Param("id") id: string, @Body() body: { reason?: string }, @Headers("authorization") authHeader?: string) {
+    const claims = this.requireAdmin(authHeader);
+    const payout = payouts.get(id);
+    if (!payout) throw new HttpException({ message: "Payout not found." }, HttpStatus.NOT_FOUND);
+    payout.status = "REJECTED";
+    payout.rejectionReason = body.reason ?? "Compliance review rejection";
+    recordAudit(claims.sub, "PAYOUT_REJECTED", "PayoutRequest", id, { reason: payout.rejectionReason });
     return payout;
   }
 }

@@ -60,3 +60,6 @@ tmp/
 temp/
 uploads/
 kyc-documents/
+next-env.d.ts
+apps/web/next-env.d.ts
+
