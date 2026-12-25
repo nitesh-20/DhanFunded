@@ -123,8 +123,8 @@ export default function DashboardPage() {
               <h1 className="text-lg font-bold text-slate-900">
                 {SIDEBAR_ITEMS.find((i) => i.key === tab)?.label}
               </h1>
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-                Sandbox Demo Data
+              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                Demo Account Data
               </span>
             </div>
             <p className="text-xs text-slate-500">

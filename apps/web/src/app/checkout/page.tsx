@@ -350,7 +350,7 @@ function CheckoutContent() {
             className="mt-0.5"
           />
           <span>
-            I accept the immutable <strong>dhan-instant-v1.0</strong> trading rules snapshot, <Link href="/legal/terms" className="text-blue-600 underline">Terms</Link>, and <Link href="/legal/risk-disclosure" className="text-blue-600 underline">Risk Disclosure</Link>.
+            I acknowledge that DhanFunded currently operates as a simulated demonstration environment, and I accept the trading rules, <Link href="/legal/terms" className="text-blue-600 underline">Terms</Link>, and <Link href="/legal/risk-disclosure" className="text-blue-600 underline">Risk Disclosure</Link>.
           </span>
         </label>
       </div>

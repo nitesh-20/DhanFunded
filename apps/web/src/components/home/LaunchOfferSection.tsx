@@ -46,7 +46,7 @@ export function LaunchOfferSection() {
             </span>
           </h2>
           <p className="mt-3 text-base text-slate-300 sm:text-lg">
-            One-time promotional fee of <strong className="text-white">₹84</strong>. Start trading immediately with transparent rules and no evaluation hurdles.
+            Dhan Instant Funding Account — one-time promotional fee of <strong className="text-white">₹84</strong>. Start trading with transparent rules and no evaluation hurdles.
           </p>
 
           <ul className="mt-6 grid grid-cols-1 gap-2.5 text-sm text-slate-200 sm:grid-cols-2">
@@ -79,9 +79,9 @@ export function LaunchOfferSection() {
             </Link>
           </div>
 
-          <p className="mt-4 inline-flex items-center gap-1.5 text-[11px] text-amber-300/90">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-            Simulated account in sandbox mode. *Subject to verification and applicable program terms.
+          <p className="mt-4 inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            Demonstration environment with simulated accounts. *Subject to verification and program terms.
           </p>
         </motion.div>
 
