@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, Clock, Copy, QrCode, ShieldCheck, Upload } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
@@ -24,6 +24,7 @@ interface LiveUpiConfig {
 }
 
 function CheckoutContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialTier = searchParams.get("tier") ?? "tier-2500";
 
@@ -207,7 +208,10 @@ function CheckoutContent() {
               <button
                 type="button"
                 key={t.id}
-                onClick={() => setTierId(t.id)}
+                onClick={() => {
+                  setTierId(t.id);
+                  router.replace(`/checkout?tier=${t.id}`, { scroll: false });
+                }}
                 className={
                   t.id === tierId
                     ? "relative rounded-xl border-2 border-blue-600 bg-blue-50 p-3 text-left"
@@ -228,33 +232,15 @@ function CheckoutContent() {
 
         <div>
           <label className="text-sm font-semibold text-slate-800">2. Payment Method</label>
-          <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { id: "UPI", label: "UPI Transfer" },
-              { id: "CARD", label: "Card (Sandbox)" },
-              { id: "NET_BANKING", label: "Net Banking" },
-              { id: "CRYPTO", label: "Crypto" },
-            ].map((pm) => (
-              <button
-                type="button"
-                key={pm.id}
-                onClick={() => setPaymentMethod(pm.id)}
-                className={
-                  paymentMethod === pm.id
-                    ? "rounded-lg border-2 border-blue-600 bg-blue-50 py-2.5 text-xs font-semibold text-blue-700"
-                    : "rounded-lg border border-slate-200 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                }
-              >
-                {pm.label}
-              </button>
-            ))}
+          <div className="mt-2 rounded-xl border-2 border-blue-600 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-800">
+            UPI Transfer (Manual Verification) — Only supported method in current sandbox environment
           </div>
         </div>
 
         {paymentMethod === "UPI" && (
           <div className="space-y-4 rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
             <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
-              <div className="flex h-44 w-44 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+              <div className="flex h-56 w-56 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
                 {upiCfg.qrImageDataUrl ? (
                   <img
                     src={upiCfg.qrImageDataUrl}
