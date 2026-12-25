@@ -2,13 +2,45 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { ShieldCheck, Zap } from "lucide-react";
 import { DhanFundedLogo } from "@/components/brand/DhanFundedLogo";
 import { DHAN_INSTANT_TIERS } from "@/lib/data";
 import { formatUsd } from "@/lib/utils";
+import { apiFetch } from "@/lib/api";
+
+const SCENARIOS = [
+  { id: "PROFIT_TRADE", label: "Profitable Trade (+$150)" },
+  { id: "LOSS_TRADE", label: "Losing Trade (-$100)" },
+  { id: "FLOATING_LOSS_BREACH", label: "Floating Loss Violation (1%)" },
+  { id: "DAILY_DD_BREACH", label: "Daily Drawdown Violation (3%)" },
+  { id: "MAX_DD_BREACH", label: "Max Drawdown Violation (4%)" },
+  { id: "DAILY_RESET", label: "Daily Reset (00:00 UTC)" },
+  { id: "REINSTATE", label: "Reinstate Account" },
+];
 
 export default function AdminPage() {
-  const [section, setSection] = useState<"overview" | "products" | "payouts" | "audit">("overview");
+  const [section, setSection] = useState<"overview" | "products" | "simulator" | "payouts" | "audit">("overview");
+  const [simResult, setSimResult] = useState<string>("");
+  const [simBusy, setSimBusy] = useState(false);
+
+  async function runScenario(scenario: string) {
+    setSimBusy(true);
+    setSimResult("");
+    try {
+      const res = await apiFetch<{ note: string; account: { status: string; currentBalanceUsd: string; currentEquityUsd: string } }>(
+        "/admin/accounts/acc-demo-10k/simulate",
+        {
+          method: "POST",
+          body: JSON.stringify({ scenario }),
+        },
+      );
+      setSimResult(`${res.note} → Status: ${res.account.status} | Balance: $${res.account.currentBalanceUsd} | Equity: $${res.account.currentEquityUsd}`);
+    } catch (err) {
+      setSimResult(err instanceof Error ? `${err.message} (Sign in as Admin at /login first)` : "Simulation request failed.");
+    } finally {
+      setSimBusy(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -33,6 +65,7 @@ export default function AdminPage() {
           {[
             { id: "overview", label: "Overview" },
             { id: "products", label: "Product & Rules Config" },
+            { id: "simulator", label: "Trading Simulator" },
             { id: "payouts", label: "Payout Queue" },
             { id: "audit", label: "Audit Log" },
           ].map((t) => (
@@ -106,6 +139,44 @@ export default function AdminPage() {
           </div>
         )}
 
+        {section === "simulator" && (
+          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <Zap className="h-4 w-4 text-blue-600" />
+                  Sandbox Trading Simulator (DFSIM-482910)
+                </h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Trigger deterministic risk scenarios against the live API. Disabled automatically in production mode.
+                </p>
+              </div>
+              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                Admin Only · Sandbox Only
+              </span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {SCENARIOS.map((s) => (
+                <button
+                  key={s.id}
+                  disabled={simBusy}
+                  onClick={() => runScenario(s.id)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs font-semibold text-slate-800 transition hover:border-blue-400 hover:bg-blue-50 disabled:opacity-50"
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            {simResult && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 font-mono text-xs text-blue-900">
+                {simResult}
+              </div>
+            )}
+          </div>
+        )}
+
         {section === "payouts" && (
           <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
             No live payout requests exist in sandbox mode. Verified payout requests require dual approval for high-value settlements and KYC/AML clearance.
@@ -114,7 +185,7 @@ export default function AdminPage() {
 
         {section === "audit" && (
           <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-            All sensitive admin actions (reinstatement, fee edits, payout approvals, KYC reviews) are modeled for immutable storage in <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">AuditLog</code>.
+            All sensitive admin actions (simulation triggers, reinstatement, fee edits, payout approvals, KYC reviews) are logged to <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">AuditLog</code>.
           </div>
         )}
       </main>

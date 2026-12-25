@@ -658,4 +658,73 @@ export class AppController {
     recordAudit(claims.sub, "PAYOUT_REJECTED", "PayoutRequest", id, { reason: payout.rejectionReason });
     return payout;
   }
+
+  /**
+   * Sandbox-only Trading Simulator control endpoint for testing risk rules,
+   * breaches, daily resets, and reinstatement. Strictly disabled in production.
+   */
+  @Post("admin/accounts/:id/simulate")
+  @HttpCode(200)
+  simulateTradingEvent(
+    @Param("id") id: string,
+    @Body() body: { scenario?: string },
+    @Headers("authorization") authHeader?: string,
+  ) {
+    if ((process.env.DHANFUNDED_MODE ?? "sandbox") === "production") {
+      throw new HttpException(
+        { message: "Simulation controls are strictly disabled in production mode." },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const claims = this.requireAdmin(authHeader);
+    const account = accounts.get(id);
+    if (!account) throw new HttpException({ message: "Trading account not found." }, HttpStatus.NOT_FOUND);
+
+    const bal = new Decimal(account.currentBalanceUsd);
+    const init = new Decimal(account.initialBalanceUsd);
+    const dailyLim = new Decimal(account.dailyDdLimitUsd);
+    const maxLim = new Decimal(account.maxDdLimitUsd);
+    const scenario = String(body.scenario ?? "PROFIT_TRADE").toUpperCase();
+
+    let note = "";
+    if (scenario === "PROFIT_TRADE") {
+      account.currentBalanceUsd = bal.add(150).toFixed(2);
+      account.currentEquityUsd = bal.add(150).toFixed(2);
+      note = "Simulated profitable trade (+$150.00)";
+    } else if (scenario === "LOSS_TRADE") {
+      account.currentBalanceUsd = bal.sub(100).toFixed(2);
+      account.currentEquityUsd = bal.sub(100).toFixed(2);
+      note = "Simulated losing trade (-$100.00)";
+    } else if (scenario === "FLOATING_LOSS_BREACH") {
+      const floatLim = new Decimal(account.floatingLossLimitUsd);
+      account.currentEquityUsd = bal.sub(floatLim).toFixed(2);
+      account.status = "BREACHED";
+      note = `Aggregate floating loss reached $${floatLim.toFixed(2)} (1% breach)`;
+    } else if (scenario === "DAILY_DD_BREACH") {
+      account.currentEquityUsd = bal.sub(dailyLim).toFixed(2);
+      account.status = "BREACHED";
+      note = `Daily drawdown reached $${dailyLim.toFixed(2)} (3% breach)`;
+    } else if (scenario === "MAX_DD_BREACH") {
+      account.currentBalanceUsd = init.sub(maxLim).toFixed(2);
+      account.currentEquityUsd = init.sub(maxLim).toFixed(2);
+      account.status = "BREACHED";
+      note = `Static max drawdown reached $${maxLim.toFixed(2)} (4% breach)`;
+    } else if (scenario === "DAILY_RESET") {
+      note = `Daily reference reset to max(balance, equity) = $${Decimal.max(account.currentBalanceUsd, account.currentEquityUsd).toFixed(2)} UTC`;
+    } else if (scenario === "REINSTATE") {
+      account.status = "ACTIVE";
+      account.currentEquityUsd = account.currentBalanceUsd;
+      note = "Account reinstated to ACTIVE by authorized admin";
+    } else {
+      throw new HttpException({ message: `Unknown scenario: ${scenario}` }, HttpStatus.BAD_REQUEST);
+    }
+
+    recordAudit(claims.sub, `SIMULATE_${scenario}`, "TradingAccount", id, { note, isSimulated: true });
+    return {
+      isSimulated: true,
+      scenario,
+      note,
+      account: this.sanitizeAccount(account),
+    };
+  }
 }
