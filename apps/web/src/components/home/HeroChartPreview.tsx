@@ -85,12 +85,12 @@ export function HeroChartPreview() {
         </div>
       </div>
 
-      <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
+      <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-slate-400">
         <span className="inline-flex items-center gap-1">
-          <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
-          Demonstration Data (Simulated Sandbox)
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+          Demonstration Data (Sandbox)
         </span>
-        <span className="font-mono text-sky-300">Reset: 00:00 UTC</span>
+        <span className="shrink-0 whitespace-nowrap font-mono text-sky-300">Reset: 00:00 UTC</span>
       </div>
     </div>
   );

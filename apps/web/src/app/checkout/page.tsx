@@ -262,9 +262,9 @@ function CheckoutContent() {
         >
           Complete Sandbox Purchase
         </button>
-        <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-          Signed HMAC webhooks & idempotent order processing enabled in API
+        <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] text-slate-500">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          HMAC-signed webhooks &amp; idempotent order processing
         </p>
       </div>
     </form>
