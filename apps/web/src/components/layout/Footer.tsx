@@ -19,7 +19,7 @@ export function Footer() {
           <div>
             <h3 className="mb-3 text-sm font-semibold text-white">Product</h3>
             <ul className="space-y-2 text-sm text-slate-400">
-              <li><Link href="/launch-offer" className="text-sky-400 hover:text-sky-300 font-medium">$1 Launch Offer ($2,500)</Link></li>
+              <li><Link href="/#launch-offer" className="text-sky-400 hover:text-sky-300 font-medium">$1 Launch Offer ($2,500)</Link></li>
               <li><Link href="/instant-funding" className="hover:text-white">Dhan Instant</Link></li>
               <li><Link href="/rules" className="hover:text-white">Trading Rules</Link></li>
               <li><Link href="/payouts" className="hover:text-white">Payouts</Link></li>

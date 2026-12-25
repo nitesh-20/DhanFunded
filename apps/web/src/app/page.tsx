@@ -16,6 +16,7 @@ import {
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { LaunchOfferBanner } from "@/components/home/LaunchOfferBanner";
+import { LaunchOfferSection } from "@/components/home/LaunchOfferSection";
 import { HeroChartPreview } from "@/components/home/HeroChartPreview";
 import { PricingSection } from "@/components/home/PricingSection";
 import { CalculatorsSection } from "@/components/home/CalculatorsSection";
@@ -25,8 +26,8 @@ const FEATURES = [
   { icon: Zap, title: "Instant Account Access", desc: "Skip multi-phase evaluations and start trading on a simulated funded account immediately after provisioning." },
   { icon: ShieldCheck, title: "Zero Evaluation Phases", desc: "One transparent model — Dhan Instant. No confusing 1-step or 2-step challenge hoops." },
   { icon: Sparkles, title: "No Profit Target", desc: "Trade at your own pace with unlimited trading days and zero artificial consistency hurdles." },
-  { icon: Cpu, title: "Deterministic Risk Engine", desc: "Server-side decimal arithmetic monitors daily drawdown, static max drawdown, and aggregate floating loss." },
-  { icon: SlidersHorizontal, title: "Configurable & Versioned Rules", desc: "Every purchased account stores an immutable snapshot of its exact rule configuration." },
+  { icon: Cpu, title: "Automated Risk Monitoring", desc: "Real-time monitoring tracks your daily drawdown, fixed maximum drawdown, and open floating loss clearly." },
+  { icon: SlidersHorizontal, title: "Clear, Locked-In Rules", desc: "The exact trading rules you see at checkout stay attached to your account from day one." },
   { icon: Lock, title: "Secure Financial Ledger", desc: "AES-256-GCM credential encryption, HMAC-signed webhooks, and double-entry immutable payout accounting." },
 ];
 
@@ -158,6 +159,9 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Dedicated $2,500 for $1 Launch Offer Section (Moved from /launch-offer) */}
+      <LaunchOfferSection />
 
       {/* Interactive Pricing */}
       <PricingSection />

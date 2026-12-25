@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
+import { Menu, Sparkles, X } from "lucide-react";
 import { DhanFundedLogo } from "@/components/brand/DhanFundedLogo";
 
 const NAV_LINKS = [
-  { href: "/launch-offer", label: "$1 Launch Offer" },
+  { href: "/#launch-offer", label: "$1 Launch Offer", highlight: true },
   { href: "/instant-funding", label: "Instant Funding" },
   { href: "/rules", label: "Trading Rules" },
   { href: "/payouts", label: "Payouts" },
@@ -35,11 +35,16 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
               key={item.href}
               href={item.href}
               className={
-                dark
-                  ? "text-sm font-medium text-slate-300 transition hover:text-white"
-                  : "text-sm font-medium text-slate-600 transition hover:text-blue-600"
+                item.highlight
+                  ? dark
+                    ? "inline-flex items-center gap-1.5 text-sm font-semibold text-sky-400 transition hover:text-sky-300"
+                    : "inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 transition hover:text-blue-700"
+                  : dark
+                    ? "text-sm font-medium text-slate-300 transition hover:text-white"
+                    : "text-sm font-medium text-slate-600 transition hover:text-blue-600"
               }
             >
+              {item.highlight && <Sparkles className="h-3.5 w-3.5" />}
               {item.label}
             </Link>
           ))}
@@ -67,7 +72,7 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
             Login
           </Link>
           <Link
-            href="/checkout?tier=tier-10000"
+            href="/checkout?tier=tier-2500"
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
           >
             Get Funded
@@ -101,8 +106,15 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
-                className={dark ? "text-sm font-medium text-slate-200" : "text-sm font-medium text-slate-700"}
+                className={
+                  item.highlight
+                    ? "inline-flex items-center gap-1.5 text-sm font-semibold text-sky-400"
+                    : dark
+                      ? "text-sm font-medium text-slate-200"
+                      : "text-sm font-medium text-slate-700"
+                }
               >
+                {item.highlight && <Sparkles className="h-3.5 w-3.5" />}
                 {item.label}
               </Link>
             ))}
@@ -114,10 +126,10 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
               Login
             </Link>
             <Link
-              href="/checkout?tier=tier-10000"
+              href="/checkout?tier=tier-2500"
               className="mt-1 rounded-lg bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white"
             >
-              Get Funded
+              Get My $1 Account
             </Link>
           </div>
         </div>

@@ -30,7 +30,7 @@ export function CalculatorsSection() {
             Know Your Exact Risk &amp; Payout Numbers
           </h2>
           <p className="mt-2 text-sm text-slate-600">
-            Uses the exact same Dhan Instant v1.0 rule configuration enforced server-side.
+            Preview exact risk limits and payout ranges using Dhan Instant&apos;s transparent program rules.
           </p>
         </div>
 
