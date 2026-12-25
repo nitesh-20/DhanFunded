@@ -68,9 +68,9 @@ export function DhanFundedLogo({
         <motion.path
           d="M19 13H34C45.598 13 55 22.402 55 34C55 45.598 45.598 55 34 55H19V33H26.5V47.5H34C41.456 47.5 47.5 41.456 47.5 34C47.5 26.544 41.456 20.5 34 20.5H19V13Z"
           fill="url(#dfBlueGrad)"
-          initial={animated ? { opacity: 0, pathLength: 0.2 } : false}
-          animate={{ opacity: 1, pathLength: 1 }}
-          transition={{ duration: 0.65, ease: "easeOut" }}
+          initial={animated ? { opacity: 0, scale: 0.92 } : false}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.55, ease: "easeOut" }}
         />
       </svg>
 
