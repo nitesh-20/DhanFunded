@@ -34,6 +34,7 @@ interface Tier {
   minPayoutUsd: number;
   maxPayoutUsd: number;
   popular?: boolean;
+  isLaunchOffer?: boolean;
 }
 
 interface StoredUser {
@@ -92,6 +93,7 @@ interface AuditRecord {
 
 const TIERS: Tier[] = [
   { id: "tier-1500", sku: "DHAN-INST-1500", name: "Dhan Instant $1,500", accountSizeUsd: 1500, feeUsd: 19, dailyDrawdownUsd: 45, maxDrawdownUsd: 60, maxFloatingLossUsd: 15, minPayoutUsd: 15, maxPayoutUsd: 45 },
+  { id: "tier-2500", sku: "DHAN-INST-2500", name: "Dhan Instant $2,500 (Launch Offer)", accountSizeUsd: 2500, feeUsd: 1, dailyDrawdownUsd: 75, maxDrawdownUsd: 100, maxFloatingLossUsd: 25, minPayoutUsd: 25, maxPayoutUsd: 75, isLaunchOffer: true },
   { id: "tier-5000", sku: "DHAN-INST-5000", name: "Dhan Instant $5,000", accountSizeUsd: 5000, feeUsd: 49, dailyDrawdownUsd: 150, maxDrawdownUsd: 200, maxFloatingLossUsd: 50, minPayoutUsd: 50, maxPayoutUsd: 150 },
   { id: "tier-10000", sku: "DHAN-INST-10000", name: "Dhan Instant $10,000", accountSizeUsd: 10000, feeUsd: 89, dailyDrawdownUsd: 300, maxDrawdownUsd: 400, maxFloatingLossUsd: 100, minPayoutUsd: 100, maxPayoutUsd: 300, popular: true },
   { id: "tier-25000", sku: "DHAN-INST-25000", name: "Dhan Instant $25,000", accountSizeUsd: 25000, feeUsd: 199, dailyDrawdownUsd: 750, maxDrawdownUsd: 1000, maxFloatingLossUsd: 250, minPayoutUsd: 250, maxPayoutUsd: 750 },
@@ -156,6 +158,8 @@ if (!isProduction()) {
 
 const orders = new Map<string, Record<string, unknown>>();
 const processedWebhookEvents = new Set<string>();
+const upiSubmissions = new Map<string, Record<string, unknown>>();
+const usedUtrs = new Set<string>();
 const accounts = new Map<string, StoredAccount>();
 const payouts = new Map<string, Record<string, unknown>>();
 const tickets = new Map<string, Record<string, unknown>>();
@@ -739,5 +743,111 @@ export class AppController {
       note,
       account: this.sanitizeAccount(account),
     };
+  }
+
+  // =========================================================================
+  // Manual UPI Verification Workflow (Personal UPI ID NEVER hardcoded)
+  // =========================================================================
+  @Get("payments/upi/config")
+  getUpiConfig() {
+    return {
+      mode: process.env.DHANFUNDED_MODE ?? "sandbox",
+      configured: Boolean(process.env.SANDBOX_UPI_ID),
+      upiIdDisplay: process.env.SANDBOX_UPI_ID ?? "sandbox-merchant@example.upi",
+      inrRateConfigured: Boolean(process.env.UPI_USD_TO_INR_RATE),
+      inrPerUsd: process.env.UPI_USD_TO_INR_RATE ?? null,
+      livePaymentsEnabled: process.env.ENABLE_LIVE_PAYMENTS === "true",
+      notice: "Sandbox manual UPI workflow. Never mark an order paid solely from UTR submission or screenshot upload.",
+    };
+  }
+
+  @Post("payments/upi/submit")
+  @HttpCode(201)
+  submitUpiPayment(
+    @Body() body: { orderId?: string; utrNumber?: string; receiptNote?: string; payerEmail?: string },
+  ) {
+    const orderId = (body.orderId ?? "").trim();
+    const utr = (body.utrNumber ?? "").trim().toUpperCase();
+    if (!orderId || utr.length < 6) {
+      throw new HttpException({ message: "Valid orderId and UTR/transaction reference (6+ chars) required." }, HttpStatus.BAD_REQUEST);
+    }
+    const order = orders.get(orderId);
+    if (!order) throw new HttpException({ message: "Order not found." }, HttpStatus.NOT_FOUND);
+    if (usedUtrs.has(utr)) {
+      throw new HttpException({ message: "Duplicate UTR detected. This transaction reference has already been submitted." }, HttpStatus.CONFLICT);
+    }
+
+    usedUtrs.add(utr);
+    order.status = "PENDING_VERIFICATION";
+    const submission = {
+      id: `upi_${randomUUID().slice(0, 8)}`,
+      orderId,
+      orderNumber: order.orderNumber,
+      tierName: order.tierName,
+      expectedUsd: order.totalUsd,
+      utrNumber: utr,
+      receiptNote: body.receiptNote ?? "",
+      payerEmail: body.payerEmail ?? "sandbox-trader@example.com",
+      status: "PENDING_VERIFICATION",
+      isSimulated: true,
+      submittedAt: new Date().toISOString(),
+    };
+    upiSubmissions.set(submission.id, submission);
+    recordAudit("user", "UPI_UTR_SUBMITTED", "UpiSubmission", submission.id, { orderId, utr });
+    return submission;
+  }
+
+  @Get("admin/upi-submissions")
+  listUpiSubmissions(@Headers("authorization") authHeader?: string) {
+    this.requireAdmin(authHeader);
+    return { submissions: Array.from(upiSubmissions.values()) };
+  }
+
+  @Post("admin/upi-submissions/:id/approve")
+  @HttpCode(200)
+  approveUpiSubmission(@Param("id") id: string, @Headers("authorization") authHeader?: string) {
+    const claims = this.requireAdmin(authHeader);
+    const sub = upiSubmissions.get(id);
+    if (!sub) throw new HttpException({ message: "UPI submission not found." }, HttpStatus.NOT_FOUND);
+    if (sub.status === "APPROVED") {
+      return { duplicate: true, submission: sub };
+    }
+
+    const orderId = String(sub.orderId);
+    const order = orders.get(orderId);
+    if (!order) throw new HttpException({ message: "Associated order not found." }, HttpStatus.NOT_FOUND);
+
+    sub.status = "APPROVED";
+    sub.reviewedBy = claims.email;
+    sub.reviewedAt = new Date().toISOString();
+    order.status = "CONFIRMED";
+
+    // Trigger exactly-once sandbox account provisioning via HMAC-signed internal webhook
+    const secret = process.env.SANDBOX_PAYMENT_WEBHOOK_SECRET ?? "sandbox_webhook_signing_secret_change_me";
+    const payload = { eventId: `evt_upi_${id}`, orderId, status: "SUCCEEDED" };
+    const sig = signWebhookPayload(JSON.stringify(payload), secret);
+    const provisionResult = this.handleSandboxWebhook(payload, sig);
+    recordAudit(claims.sub, "UPI_PAYMENT_APPROVED", "UpiSubmission", id, { orderId, utr: sub.utrNumber });
+    return { duplicate: false, submission: sub, provisionResult };
+  }
+
+  @Post("admin/upi-submissions/:id/reject")
+  @HttpCode(200)
+  rejectUpiSubmission(
+    @Param("id") id: string,
+    @Body() body: { reason?: string },
+    @Headers("authorization") authHeader?: string,
+  ) {
+    const claims = this.requireAdmin(authHeader);
+    const sub = upiSubmissions.get(id);
+    if (!sub) throw new HttpException({ message: "UPI submission not found." }, HttpStatus.NOT_FOUND);
+    sub.status = "REJECTED";
+    sub.rejectionReason = body.reason ?? "Could not reconcile UTR against bank records";
+    sub.reviewedBy = claims.email;
+    sub.reviewedAt = new Date().toISOString();
+    const order = orders.get(String(sub.orderId));
+    if (order) order.status = "FAILED";
+    recordAudit(claims.sub, "UPI_PAYMENT_REJECTED", "UpiSubmission", id, { reason: sub.rejectionReason });
+    return { submission: sub };
   }
 }

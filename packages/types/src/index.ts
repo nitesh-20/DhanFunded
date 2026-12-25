@@ -110,6 +110,7 @@ export interface InstantAccountTier {
   minPayoutUsd: number;
   maxPayoutUsd: number;
   popular?: boolean;
+  isLaunchOffer?: boolean;
   available: boolean;
   rules: TradingRuleConfig;
 }
@@ -151,6 +152,21 @@ export const DHAN_INSTANT_TIERS: InstantAccountTier[] = [
     maxFloatingLossUsd: 15,
     minPayoutUsd: 15,
     maxPayoutUsd: 45,
+    available: true,
+    rules: DEFAULT_TRADING_RULES,
+  },
+  {
+    id: "tier-2500",
+    sku: "DHAN-INST-2500",
+    name: "Dhan Instant $2,500 (Launch Offer)",
+    accountSizeUsd: 2500,
+    feeUsd: 1,
+    dailyDrawdownUsd: 75,
+    maxDrawdownUsd: 100,
+    maxFloatingLossUsd: 25,
+    minPayoutUsd: 25,
+    maxPayoutUsd: 75,
+    isLaunchOffer: true,
     available: true,
     rules: DEFAULT_TRADING_RULES,
   },

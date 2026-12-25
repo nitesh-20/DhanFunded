@@ -19,9 +19,31 @@ const SCENARIOS = [
 ];
 
 export default function AdminPage() {
-  const [section, setSection] = useState<"overview" | "products" | "simulator" | "payouts" | "audit">("overview");
+  const [section, setSection] = useState<"overview" | "products" | "simulator" | "upi" | "payouts" | "audit">("overview");
   const [simResult, setSimResult] = useState<string>("");
   const [simBusy, setSimBusy] = useState(false);
+  const [upiSubs, setUpiSubs] = useState<Array<{ id: string; orderNumber: string; tierName: string; expectedUsd: string; utrNumber: string; status: string }>>([]);
+  const [upiMsg, setUpiMsg] = useState("");
+
+  async function loadUpiSubmissions() {
+    setUpiMsg("");
+    try {
+      const res = await apiFetch<{ submissions: typeof upiSubs }>("/admin/upi-submissions");
+      setUpiSubs(res.submissions);
+    } catch (err) {
+      setUpiMsg(err instanceof Error ? `${err.message} (Sign in as Admin at /login)` : "Could not load submissions.");
+    }
+  }
+
+  async function reviewUpi(id: string, action: "approve" | "reject") {
+    try {
+      await apiFetch(`/admin/upi-submissions/${id}/${action}`, { method: "POST" });
+      await loadUpiSubmissions();
+      setUpiMsg(`Submission ${id} ${action}d.`);
+    } catch (err) {
+      setUpiMsg(err instanceof Error ? err.message : "Action failed.");
+    }
+  }
 
   async function runScenario(scenario: string) {
     setSimBusy(true);
@@ -65,13 +87,17 @@ export default function AdminPage() {
           {[
             { id: "overview", label: "Overview" },
             { id: "products", label: "Product & Rules Config" },
+            { id: "upi", label: "UPI Verification" },
             { id: "simulator", label: "Trading Simulator" },
             { id: "payouts", label: "Payout Queue" },
             { id: "audit", label: "Audit Log" },
           ].map((t) => (
             <button
               key={t.id}
-              onClick={() => setSection(t.id as typeof section)}
+              onClick={() => {
+                setSection(t.id as typeof section);
+                if (t.id === "upi") loadUpiSubmissions();
+              }}
               className={
                 section === t.id
                   ? "rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white"
@@ -136,6 +162,42 @@ export default function AdminPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {section === "upi" && (
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-slate-900">Manual UPI Payment Verification</h2>
+              <button onClick={loadUpiSubmissions} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                Refresh Queue
+              </button>
+            </div>
+            {upiMsg && <div className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">{upiMsg}</div>}
+            {upiSubs.length === 0 ? (
+              <p className="text-sm text-slate-500">No pending UPI UTR submissions yet. Submit one at /checkout?tier=tier-2500.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {upiSubs.map((s) => (
+                  <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
+                    <div>
+                      <p className="font-mono font-bold text-slate-900">{s.orderNumber} · UTR: {s.utrNumber}</p>
+                      <p className="text-slate-600">{s.tierName} · ${s.expectedUsd} · Status: <strong>{s.status}</strong></p>
+                    </div>
+                    {s.status === "PENDING_VERIFICATION" && (
+                      <div className="flex gap-2">
+                        <button onClick={() => reviewUpi(s.id, "approve")} className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700">
+                          Approve &amp; Provision
+                        </button>
+                        <button onClick={() => reviewUpi(s.id, "reject")} className="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700">
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

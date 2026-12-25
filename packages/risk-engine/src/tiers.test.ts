@@ -8,6 +8,7 @@ import {
 
 const TIERS = [
   { size: "1500.00", daily: "45.00", max: "60.00", floating: "15.00", minPay: "15.00", maxPay: "45.00" },
+  { size: "2500.00", daily: "75.00", max: "100.00", floating: "25.00", minPay: "25.00", maxPay: "75.00" },
   { size: "5000.00", daily: "150.00", max: "200.00", floating: "50.00", minPay: "50.00", maxPay: "150.00" },
   { size: "10000.00", daily: "300.00", max: "400.00", floating: "100.00", minPay: "100.00", maxPay: "300.00" },
   { size: "25000.00", daily: "750.00", max: "1000.00", floating: "250.00", minPay: "250.00", maxPay: "750.00" },

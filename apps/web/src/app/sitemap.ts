@@ -4,6 +4,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://dhanfunded.example.com";
   const routes = [
     "",
+    "/launch-offer",
     "/instant-funding",
     "/rules",
     "/payouts",

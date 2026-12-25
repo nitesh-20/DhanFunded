@@ -110,5 +110,34 @@ describe("AppController Integration (Auth, Orders, Webhooks, Ledger, Admin RBAC)
     } finally {
       process.env.DHANFUNDED_MODE = prevMode;
     }
+    // 11. Manual UPI workflow: duplicate UTR blocked, non-admin blocked, admin approves once
+    const upiOrder = ctrl.createOrder(
+      { tierId: "tier-2500", platform: "MT5", paymentMethod: "UPI", acceptRules: true },
+      traderAuth,
+    );
+    expect(upiOrder.totalUsd).toBe("1.00");
+
+    const sub = ctrl.submitUpiPayment({
+      orderId: String(upiOrder.id),
+      utrNumber: "UTR123456789",
+      payerEmail: "journey@dhanfunded.example.com",
+    });
+    expect(sub.status).toBe("PENDING_VERIFICATION");
+
+    // Duplicate UTR must fail
+    expect(() =>
+      ctrl.submitUpiPayment({ orderId: String(upiOrder.id), utrNumber: "UTR123456789" }),
+    ).toThrow(/Duplicate UTR/i);
+
+    // Trader cannot approve own UPI submission
+    expect(() => ctrl.approveUpiSubmission(String(sub.id), traderAuth)).toThrow(/Admin authorization/i);
+
+    // Admin approves exactly once
+    const firstApprove = ctrl.approveUpiSubmission(String(sub.id), adminAuth);
+    expect(firstApprove.duplicate).toBe(false);
+    expect(firstApprove.submission.status).toBe("APPROVED");
+
+    const secondApprove = ctrl.approveUpiSubmission(String(sub.id), adminAuth);
+    expect(secondApprove.duplicate).toBe(true);
   });
 });
