@@ -120,4 +120,14 @@ npm run build
 
 ## Development Status
 
-Active development — **Sandbox Platform**. See [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) for verified status, commit history, and remaining external dependencies.
+Active development — **Verified Sandbox Platform (`v1.0.0-beta.2` / Phase 3)**. See [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) for verified status, commit history, and remaining external dependencies.
+
+## Screenshots (Actual Playwright Captures)
+
+| Desktop Homepage | Trader Dashboard |
+|---|---|
+| ![DhanFunded Desktop Homepage](docs/screenshots/home-desktop.png) | ![DhanFunded Trader Dashboard](docs/screenshots/dashboard-desktop.png) |
+
+| Sandbox Checkout | Mobile Homepage (390px) |
+|---|---|
+| ![DhanFunded Checkout](docs/screenshots/checkout-desktop.png) | ![DhanFunded Mobile Homepage](docs/screenshots/home-mobile.png) |

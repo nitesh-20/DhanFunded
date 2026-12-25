@@ -79,5 +79,30 @@ describe("AppController Integration (Auth, Orders, Webhooks, Ledger, Admin RBAC)
     const ledger = ctrl.getLedger();
     expect(ledger.balanced).toBe(true);
     expect(ledger.totalDebitsUsd).toBe(ledger.totalCreditsUsd);
+
+    // 10. Sandbox trading simulator: trader blocked, admin allowed, production blocked
+    expect(() =>
+      ctrl.simulateTradingEvent("acc-demo-10k", { scenario: "PROFIT_TRADE" }, traderAuth),
+    ).toThrow(/Admin authorization/i);
+
+    const simProfit = ctrl.simulateTradingEvent("acc-demo-10k", { scenario: "PROFIT_TRADE" }, adminAuth);
+    expect(simProfit.isSimulated).toBe(true);
+    expect(simProfit.account.currentBalanceUsd).toBe("10465.00");
+
+    const simBreach = ctrl.simulateTradingEvent("acc-demo-10k", { scenario: "FLOATING_LOSS_BREACH" }, adminAuth);
+    expect(simBreach.account.status).toBe("BREACHED");
+
+    const simReinstate = ctrl.simulateTradingEvent("acc-demo-10k", { scenario: "REINSTATE" }, adminAuth);
+    expect(simReinstate.account.status).toBe("ACTIVE");
+
+    const prevMode = process.env.DHANFUNDED_MODE;
+    process.env.DHANFUNDED_MODE = "production";
+    try {
+      expect(() =>
+        ctrl.simulateTradingEvent("acc-demo-10k", { scenario: "PROFIT_TRADE" }, adminAuth),
+      ).toThrow(/disabled in production/i);
+    } finally {
+      process.env.DHANFUNDED_MODE = prevMode;
+    }
   });
 });

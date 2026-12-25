@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@dhanfunded/risk-engine": "*",
-    "@dhanfunded/trading-integrations": "*"
+    "@dhanfunded/trading-integrations": "*",
+    "bullmq": "^6.9.1",
+    "ioredis": "^6.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
