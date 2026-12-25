@@ -34,6 +34,7 @@ import {
   DEMO_TRADES,
 } from "@/lib/data";
 import { formatUsd } from "@/lib/utils";
+import { apiFetch } from "@/lib/api";
 
 type TabKey = "overview" | "accounts" | "risk" | "history" | "payouts" | "affiliate" | "support";
 
@@ -52,6 +53,7 @@ export default function DashboardPage() {
   const [revealPass, setRevealPass] = useState(false);
   const [payoutAmt, setPayoutAmt] = useState("250");
   const [payoutSubmitted, setPayoutSubmitted] = useState(false);
+  const [payoutError, setPayoutError] = useState("");
 
   const primary = DEMO_ACCOUNTS[0];
   const dailyPct = Math.round((primary.dailyUsed / primary.dailyDdLimit) * 100);
@@ -324,12 +326,31 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    setPayoutSubmitted(true);
+                    setPayoutError("");
+                    try {
+                      await apiFetch("/payouts", {
+                        method: "POST",
+                        body: JSON.stringify({
+                          tradingAccountId: "acc-demo-10k",
+                          requestedAmountUsd: Number(payoutAmt).toFixed(2),
+                          payoutMethod: "BANK_TRANSFER",
+                          destinationSummary: "Verified Sandbox Account",
+                        }),
+                      });
+                      setPayoutSubmitted(true);
+                    } catch (err) {
+                      setPayoutError(err instanceof Error ? err.message : "Payout request failed.");
+                    }
                   }}
                   className="mt-5 space-y-4"
                 >
+                  {payoutError && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                      {payoutError}
+                    </div>
+                  )}
                   <div>
                     <label className="block text-sm font-medium text-slate-700">Requested Amount (USD)</label>
                     <input
