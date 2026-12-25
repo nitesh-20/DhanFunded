@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: dhanfunded-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build --workspace=@dhanfunded/types && npm run build --workspace=@dhanfunded/risk-engine && npm run build --workspace=@dhanfunded/trading-integrations && npm run build --workspace=@dhanfunded/api
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DHANFUNDED_MODE
+        value: sandbox
+      - key: ENABLE_LIVE_PAYMENTS
+        value: "false"
+      - key: ENABLE_LIVE_MT5_PROVISIONING
+        value: "false"
+      - key: ENABLE_LIVE_PAYOUTS
+        value: "false"
+      - key: WEB_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY_HEX
+        sync: false
+      - key: SANDBOX_UPI_ID
+        sync: false
+      - key: UPI_USD_TO_INR_RATE
+        value: "84"
+      - key: UPI_PROMO_FIXED_INR
+        value: "84"
