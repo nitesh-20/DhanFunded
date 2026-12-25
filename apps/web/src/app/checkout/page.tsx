@@ -3,12 +3,13 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Clock, Copy, QrCode, ShieldCheck, Upload } from "lucide-react";
+import { CheckCircle2, Clock, Copy, ShieldCheck, Upload } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { DHAN_INSTANT_TIERS } from "@/lib/data";
 import { formatUsd } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
+import { SandboxTestQr } from "@/components/checkout/SandboxTestQr";
 
 const COUPONS: Record<string, number> = { LAUNCH10: 10, TRADER5: 5 };
 
@@ -240,20 +241,15 @@ function CheckoutContent() {
         {paymentMethod === "UPI" && (
           <div className="space-y-4 rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
             <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
-              <div className="flex h-56 w-56 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+              <div className="flex shrink-0 flex-col items-center justify-center">
                 {upiCfg.qrImageDataUrl ? (
                   <img
                     src={upiCfg.qrImageDataUrl}
                     alt="Scan to pay via UPI"
-                    className="h-full w-full object-contain"
+                    className="h-56 w-56 rounded-xl border border-slate-200 bg-white object-contain p-2 shadow-sm"
                   />
                 ) : (
-                  <>
-                    <QrCode className="h-14 w-14 text-blue-600" />
-                    <span className="mt-2 text-center text-[10px] font-medium text-slate-500">
-                      QR available once configured in Admin Settings
-                    </span>
-                  </>
+                  <SandboxTestQr />
                 )}
               </div>
 
@@ -359,7 +355,7 @@ function CheckoutContent() {
         </label>
       </div>
 
-      <div className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+      <div className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-24 lg:col-span-5">
         <h2 className="text-lg font-bold text-slate-900">Order Summary</h2>
         <div className="mt-4 space-y-3 border-b border-slate-200 pb-4 text-sm">
           <div className="flex justify-between">
