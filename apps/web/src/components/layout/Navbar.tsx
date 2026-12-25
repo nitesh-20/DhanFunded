@@ -6,10 +6,10 @@ import { Menu, X } from "lucide-react";
 import { DhanFundedLogo } from "@/components/brand/DhanFundedLogo";
 
 const NAV_LINKS = [
+  { href: "/launch-offer", label: "$1 Launch Offer" },
   { href: "/instant-funding", label: "Instant Funding" },
   { href: "/rules", label: "Trading Rules" },
   { href: "/payouts", label: "Payouts" },
-  { href: "/about", label: "About" },
   { href: "/faq", label: "FAQ" },
 ];
 
