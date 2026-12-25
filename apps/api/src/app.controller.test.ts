@@ -101,6 +101,12 @@ describe("AppController Integration (Auth, Orders, Webhooks, Ledger, Admin RBAC)
       expect(() =>
         ctrl.simulateTradingEvent("acc-demo-10k", { scenario: "PROFIT_TRADE" }, adminAuth),
       ).toThrow(/disabled in production/i);
+      expect(() =>
+        ctrl.login({ email: "admin@dhanfunded.example.com", password: "AdminSandbox123!" }),
+      ).toThrow(/disabled in production/i);
+      expect(() =>
+        ctrl.login({ email: "demo.trader@dhanfunded.example.com", password: "SandboxDemo123!" }),
+      ).toThrow(/disabled in production/i);
     } finally {
       process.env.DHANFUNDED_MODE = prevMode;
     }

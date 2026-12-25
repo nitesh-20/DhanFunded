@@ -125,8 +125,10 @@ function parseToken(authHeader?: string): { sub: string; email: string; role: st
   }
 }
 
-// Seeded sandbox users (clearly labeled for local development testing)
+// Seeded sandbox users (strictly disabled in production mode)
 const users = new Map<string, StoredUser>();
+const isProduction = () => (process.env.DHANFUNDED_MODE ?? "sandbox") === "production";
+
 const demoTrader: StoredUser = {
   id: "usr-demo-trader",
   email: "demo.trader@dhanfunded.example.com",
@@ -147,8 +149,10 @@ const demoAdmin: StoredUser = {
   kycStatus: "APPROVED",
   createdAt: new Date().toISOString(),
 };
-users.set(demoTrader.email, demoTrader);
-users.set(demoAdmin.email, demoAdmin);
+if (!isProduction()) {
+  users.set(demoTrader.email, demoTrader);
+  users.set(demoAdmin.email, demoAdmin);
+}
 
 const orders = new Map<string, Record<string, unknown>>();
 const processedWebhookEvents = new Set<string>();
@@ -260,6 +264,15 @@ export class AppController {
   @HttpCode(200)
   login(@Body() body: { email?: string; password?: string }) {
     const email = (body.email ?? "").trim().toLowerCase();
+    if (
+      isProduction() &&
+      (email === "admin@dhanfunded.example.com" || email === "demo.trader@dhanfunded.example.com")
+    ) {
+      throw new HttpException(
+        { message: "Sandbox demo credentials are strictly disabled in production mode." },
+        HttpStatus.FORBIDDEN,
+      );
+    }
     const user = users.get(email);
     if (!user || !body.password || !verifyPassword(body.password, user.passwordHash)) {
       throw new HttpException({ message: "Invalid email or password." }, HttpStatus.UNAUTHORIZED);
